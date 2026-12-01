@@ -25,13 +25,24 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: '3.12'
+      # The runner's LLVM is older than the Clang 22 its Visual Studio library requires.
+      - name: Install LLVM 22
+        shell: pwsh
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP 'LLVM-22.1.8-win64.exe'
+          Invoke-WebRequest 'https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-win64.exe' -OutFile $installer
+          $hash = (Get-FileHash $installer -Algorithm SHA256).Hash
+          if ($hash -ne '16E5709785FEF73C854646241C4A92C5CD574318D1B33C63330DD7721903E55C') { throw "LLVM installer hash $hash" }
+          $llvm = Join-Path $env:RUNNER_TEMP 'llvm'
+          Start-Process $installer -ArgumentList '/S', "/D=$llvm" -Wait
+          Add-Content $env:GITHUB_ENV "LLVM_BIN=$llvm\bin"
       - name: Install formatting tool
         run: python -m pip install --disable-pip-version-check clang-format==22.1.8
       - name: Check Windows Debug
         shell: pwsh
         run: |
           $pythonScripts = (python -c "import sysconfig; print(sysconfig.get_path('scripts'))").Trim()
-          $env:PATH = "$pythonScripts;C:\Program Files\LLVM\bin;$env:PATH"
+          $env:PATH = "$pythonScripts;$env:LLVM_BIN;$env:PATH"
           clang --version
           clang-format --version
           .\scripts\verify.ps1 -Preset win-amd64-debug -SkipAppSmoke
