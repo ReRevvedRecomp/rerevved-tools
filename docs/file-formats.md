@@ -7,6 +7,9 @@ ReRevved Tools can parse that file.
 | Format | Current support |
 |---|---|
 | FPK | Version 6 indexing, selected entry extraction, and embedded document opening from a validated entry |
+| Asset manifest | Strict XML subset listing through `rerevved-content` |
+| GR2 | Skeleton, mesh, track and animation listing through `rerevved-content`, for version 7 files. Rewriting with stored sections, with own strings, a rigid piece with another mesh, a model with one weighted mesh swapped. Mesh export to Wavefront OBJ |
+| Civilization package | New package folders, limit checks, PNG to DDS image writing, MP3 to music file writing and a preview sheet through `rerevved-content` |
 | DDS | Standard and DX10 metadata parsing. Legacy 32 bit RGB/RGBA and DXT1/3/5 preview with mip levels |
 | GFX | Uncompressed GFX v2 movie metadata and external image inspection |
 | BIK | Extension recognition and generic file inspection |
@@ -55,6 +58,309 @@ unsupported content reason. Automatic format naming, bulk extraction, archive
 rewriting, and repacking are outside this capability. Archive navigation and
 extraction usage are documented in the
 [User guide](user-guide.md#archive-explorer).
+
+## Asset manifest
+
+A leader archive names the files of each leader in a small XML entry. The core
+reader accepts a strict ASCII subset of XML. The root is `<Asset>` or
+`<Attachments>`, and each child is a self closing element whose attributes use
+double quotes:
+
+```xml
+<Asset>
+<Model file="hero.gr2"/>
+<Animation file="hero_wave.gr2" name="Wave" ec="10" layer="camera"/>
+<Texture file="hero.dds"/>
+</Asset>
+```
+
+The reader keeps element and attribute order and returns every value as raw
+text. It does not interpret element names, attribute names or values. It accepts
+at most 64 KiB, 4096 elements and 16 attributes per element.
+
+A unit archive also holds attachment tables. A table has the root
+`<Attachments>` and one `Attachment` row for each piece a civilization adds to a
+unit, such as a helmet:
+
+```xml
+<Attachments>
+<Attachment file="Hero_Helmet_CHIN.xml" civ="CHIN" bone="Dummy_Helmet"/>
+</Attachments>
+```
+
+`file` is the asset manifest of the piece, `civ` is a civilization code and
+`bone` is the bone of the unit the piece stands on. The table of the unit
+`<unit>.xml` is the entry `<unit>_attachments.xml`. The leader library keeps
+tables apart from the manifests it lists. Entries that name the same bytes share
+one parse, and each is listed under its own name.
+
+Bytes outside ASCII, entities, declarations, comments, processing instructions
+and elements with content are reported as unsupported XML. A repeated attribute,
+a missing separator or an unterminated value is an error. Command usage is
+documented in the [User guide](user-guide.md#content-commands).
+
+## GR2
+
+The core reads skeletons, meshes, transform tracks and animations from Granny
+GR2 files. It accepts format version 7 with 32 bit pointers and eight sections:
+
+| Profile | Byte order | Sections | Strings |
+|---|---|---|---|
+| Stored | Little-endian | Uncompressed | Pointers to text |
+| Packed | Big-endian | Oodle1 or uncompressed, section by section | Indices into a string database |
+
+Any other signature, version or section count, any other compression, and a
+compressed section in a little-endian file are reported as unsupported. A file
+is at most 2 MiB and its sections expand to at most 4 MiB. The header CRC is not
+checked.
+
+Each section holds a run of 32 bit values, a run of 16 bit values, then bytes.
+For a big-endian file the reader reverses the first two runs, and the values of
+the objects that the marshalling fixups place in the byte run, so that every
+later read is little-endian. Pointers are never read from section bytes. The
+pointer fixup table maps each pointer position to a section and offset, and a
+position without a fixup is a null pointer. Fixups outside their section,
+marshalled objects that overlap, and type definitions with more than 128 members
+or an array width over 64 are errors. The strings one parse returns add up to at
+most 4 MiB, and a track group that counts vector or text tracks must have the
+whole array behind each count inside its section. A material's maps are searched
+for a texture once per material and depth across the file, so maps that lead
+back to each other, or to one shared graph, cost one search.
+
+Oodle1 is an adaptive arithmetic coder over literals and copies. Each section
+stream starts with nine 32 bit words, three per run, followed by one coded
+stream. The decoder always produces the expanded size the section states and
+reports a stream that ends before it is decoded, which is never completed with
+zeros, or that its header cannot describe.
+
+`StoreGr2Sections` writes a file again with every section uncompressed. The
+header and each section's pointer fixups, marshalling fixups and expanded bytes
+follow one another, each section padded to four bytes. Byte order, objects and
+strings are unchanged. The header takes the new file size and a new CRC, which
+is the CRC-32 of zlib over the bytes from the section table to the end of the
+file. A file that would pass the 2 MiB limit once stored is an error. The game
+was observed to load one unit model written this way, served under a new name.
+
+`EmbedGr2Strings` also gives a file that names a string database its own text.
+It walks the type definitions and objects from the root through every member
+type that refers to another object, and takes each member name and each string
+member it reaches as a string slot. Each distinct string is added once, zero
+terminated, at the end of section 0, which is then padded to four bytes. Each
+slot is cleared and gains a pointer fixup, kept in slot order with the section's
+other fixups, and the header's string database CRC becomes zero. A slot that
+already has a fixup, or an index past the database, is an error. The game was
+observed to load one unit model written this way, served under a new name.
+
+`ReplaceGr2RigidMesh` writes a rigid piece with another mesh, using a file with
+its own strings as the template. A template fits when it has one mesh with one
+triangle group and one bone binding, its vertices hold `Position`, `Normal`,
+`Tangent`, `Binormal` and `TextureCoordinates0` as three 32 bit floats each and
+fill a section of their own, and its `Indices16` fill the 16 bit run of their
+section, padded to four bytes or not, with `Indices` empty. Two bytes after an
+odd count of indices are padding only when nothing refers to them. Other
+templates are errors. The new mesh has up to 65535 vertices of position, normal
+and texture coordinate, and whole triangles of 16 bit indices. Normals are
+written at unit length. Tangent and binormal are the negated directions in which
+U and V grow across a vertex's triangles, made perpendicular to the normal and
+unit length. The third texture coordinate is written as zero, and its meaning is
+not established. The 16 bit run takes the new indices padded to four bytes, and
+every pointer fixup, marshalling fixup and header reference into the byte run
+after it moves by the change in length. The vertex count, index count, the
+group's first triangle and triangle count and the binding's `OBBMin` and
+`OBBMax` take the new mesh's values. A rename gives every string whose file name
+equals `from` new text at the end of section 0, and leaves the old text in
+place. It is an error when the vertices are in section 0, which is replaced
+whole. The vertices of a big-endian template become 32 bit words, so their
+section's marshalling fixups are dropped. A field the writer sets that the
+template places inside a replaced run or past the end of its section is an
+error. The game was observed to draw one piece written this way on a unit's
+helmet bone, served under a new name.
+
+`ParseObjRigidMesh` reads Wavefront OBJ text into such a mesh. It takes `v`,
+`vt`, `vn` and `f` lines, needs three corners per face with a position, texture
+coordinate and normal index each, and ignores other lines. Corners with the same
+three indices share a vertex. V is written as one minus the OBJ value. Negative
+indices, faces of more than three corners and numbers that are not finite are
+refused.
+
+`ReplaceGr2WeightedMesh` writes a model again with one weighted mesh, found by
+name, swapped for another, using a file with its own strings as the template.
+The mesh fits when no other mesh shares its vertex data or topology, its
+vertices hold `Position`, `BoneWeights` and `BoneIndices` as four normalized and
+four plain bytes, then `Normal`, `Tangent`, `Binormal` and `TextureCoordinates0`
+as three 32 bit floats each, it has one triangle group, 16 bit indices with
+`Indices` empty, and no morph targets, vertex or triangle maps, annotation sets
+or per binding triangle lists. The new mesh gives positions in the model's bind
+pose and up to four bones per vertex, named and weighted out of 255 with a sum
+of 255. Each named bone must be one of the template mesh's bone bindings, whose
+list is kept. A vertex stores the binding indices largest weight first, with
+unused lanes zero. Normals, tangents, binormals and the third texture coordinate
+are written as for a rigid piece. The vertex run and the 16 bit index run are
+replaced where they stand, each padded so what follows keeps its four byte
+alignment, and every pointer fixup, marshalling fixup, header reference and
+section boundary after either moves by the change in length. A reference into
+either run other than at its start is an error, as is an empty vertex or index
+array and a field the writer sets that the template places inside either run or
+past the end of its section. The vertex array's marshalling fixup takes the new
+vertex count. A binding's `OBBMin` and `OBBMax` become the bounds of the
+vertices weighted to its bone, each position multiplied as a row vector by the
+bone's `InverseWorldTransform`. Bindings no vertex uses keep their boxes. The
+four binding boxes of one retail unit model's weighted bow mesh equal bounds
+computed this way. The game was observed to draw a unit body written this way,
+served under a new name, with the swapped mesh in the hands.
+
+`ParseObjWeightedMesh` reads OBJ text as `ParseObjRigidMesh` does, with each
+face following one bone as a whole: the bone the last `g` line before it names,
+which is the rest of that line and may hold spaces. A face before any `g` line,
+or after a bare `g`, is refused. Corners in different groups do not share a
+vertex. `ParseObjRigidMesh` ignores `g` lines.
+
+Objects are read through the type definitions stored in the file. Members are
+found by name and member type, and a missing member is an error. A file with a
+nonzero string database CRC stores a string index wherever a stored file has a
+string pointer. It needs the database whose `DatabaseCRC` matches, which is
+itself a stored profile file with a `Strings` array.
+
+A skeleton has a name, an LOD type and up to 1024 bones. A bone has a name, a
+parent index, a transform of flags, position, orientation quaternion and a 3 x 3
+scale and shear matrix, and a 4 x 4 inverse world matrix. A parent index outside
+the skeleton or a parent cycle is an error.
+
+A track group has a name and up to 1024 transform tracks. A track has a name,
+flags and an orientation, position and scale and shear curve of 4, 3 and 9
+components. The reader accepts these curve codecs:
+
+| Codec | Stored form | Result |
+|---|---|---|
+| `DaIdentity` | A dimension | No knots or controls |
+| `D3Constant32f`, `D4Constant32f`, `DaConstant32f` | One float row | One control row |
+| `DaK32fC32f` | Float knots and controls | One control row per knot |
+| `DaKeyframes32f` | A dimension and float controls | One control row per keyframe and no knots |
+| `DaK8uC8u`, `DaK16uC16u` | Quantized knots and controls, with a float scale and offset per component | Knots divided by the knot scale, controls scaled and offset per component |
+| `D3K16uC16u`, `D3K8uC8u` | Quantized knots and three controls per knot | Knots divided by the knot scale, controls scaled and offset per component |
+| `D3I1K16uC16u`, `D3I1K8uC8u` | Quantized knots and one value per knot | The one value scaled and offset into all three components |
+| `D9I1K16uC16u`, `D9I1K8uC8u` | Quantized knots and one value per knot | A 3 x 3 row with the one value scaled and offset into the three diagonal cells |
+| `D9I3K8uC8u` | Quantized knots and three values per knot | A 3 x 3 row with each value scaled and offset into its diagonal cell |
+| `D4nK16uC15u`, `D4nK8uC7u` | Quantized knots and three quaternion components per knot | The dropped component rebuilt from unit length and its stored sign |
+
+Any other codec is reported as unsupported for the whole file. Knot order and
+quaternion length are not checked. Every float the reader returns is finite, or
+the file is refused.
+
+A curve is evaluated at a time in seconds. A keyed curve of degree 0 gives the
+row of the first knot past the time. Degree 1 blends the two rows around the
+time and degree 2 blends three rows as a quadratic B-spline. A higher degree is
+reported as unsupported. `DaKeyframes32f` rows sit one animation time step apart
+and are blended linearly, which is a choice of this reader between the stored
+rows. A blended quaternion is normalized, and each key is taken with the sign
+that keeps it within a quarter turn of the key before it, so the blend follows
+the shorter arc. `DaIdentity` gives zeros, the identity quaternion or the
+identity matrix.
+
+A pose places every bone of a skeleton at one time. Each track drives the bone
+of the same name, and a bone without a track keeps its stored transform. A local
+matrix is the rotation times the scale and shear matrix, followed by the
+position, and a world matrix is the parent's world matrix times the local one.
+World matrices use the cell order of the stored inverse world matrix, with the
+translation in cells 12 to 14. The placement a model stores for its skeleton is
+not applied.
+
+A file may hold up to 64 meshes. A mesh has a name, up to 65536 vertex
+positions, up to 1048576 triangle indices from its 32 bit or its 16 bit index
+array, and the names of up to 256 bones it follows. A vertex may carry up to
+four weights out of 255 and as many indices into those bone names. An index
+count that is not a multiple of three, an index past the vertices or a weighted
+index past the bone names is an error. A file whose root has no `Meshes` member
+has no meshes.
+
+A vertex may also carry a normal and a first texture coordinate set, each stored
+as 32 bit floats. A mesh binds up to 256 materials. A material has a name and a
+texture source, the path of the source file as the exporter stored it. A
+material without a texture of its own takes the first one its maps reach,
+through at most four materials. The file name at the end of that path is the
+name of the texture's archive entry. A mesh may split its triangles into up to
+4096 groups, each a run of triangles with a material index. A group that runs
+past the triangles is an error. A group whose material index is past the bound
+materials has no material.
+
+Skinning moves a stored position by each bone it follows: the bone's inverse
+world matrix, then its posed world matrix, blended by the weights. A mesh
+without vertex weights follows its first bone as a whole. A bone name the
+skeleton lacks is an error.
+
+Tangents, further texture coordinate sets, morph targets, material parameters,
+texture pixels, vector tracks and text tracks are outside this capability.
+Writing is supported only for `StoreGr2Sections`, `EmbedGr2Strings`,
+`ReplaceGr2RigidMesh` and `ReplaceGr2WeightedMesh`. No other change to a GR2
+file is written. Command usage is documented in the
+[User guide](user-guide.md#content-commands).
+
+The section, fixup, type, skeleton, mesh, curve and Oodle1 reading and the curve
+evaluation are ported from
+[blendergranny](https://github.com/Rasetsuu/blendergranny/tree/aec91bbd8e244d82277d1f5435dc20feff3086f9)
+under its [MIT terms](../licenses/blendergranny-LICENSE.txt). The `D3K8uC8u`,
+`D3I1K8uC8u`, `DaConstant32f`, `DaK32fC32f`, `DaKeyframes32f`, `DaK8uC8u`,
+`DaK16uC16u`, `D9I1K16uC16u`, `D9I1K8uC8u` and `D9I3K8uC8u` layouts follow
+[lslib](https://github.com/Norbyte/lslib/tree/6f5f6987d10d8485876b8368431c948e4dea4f83/LSLib/Granny/Model/CurveData)
+under its [MIT terms](../licenses/lslib-LICENSE.txt). Tests use only files built
+in the test from synthetic values. No retail file or decoder output is included.
+
+## Civilization package
+
+A civilization package is a folder in the format that ReRevved's custom
+civilization loader reads. Its name is the package id. It holds:
+
+- `mod.toml`, with `manifest_version = 2`, a `[mod]` table giving the `id`,
+  `name` and a `version` of two numbers, and a `[content]` table whose `kind` is
+  `civilization` and whose `definition` names the definition file.
+- The definition file, TOML with the keys `civilization`, `leader`, `colour` as
+  `"#RRGGBB"`, `cities`, the optional lines `starting_bonus` and
+  `special_units`, and an `[era_bonuses]` table with `ancient`, `medieval`,
+  `industrial` and `modern`.
+- `icon.dds`, `leader.dds` and `leader_large.dds`.
+- Optionally `music.mp3` and `music_short.mp3`, the greeting music. The game
+  ignores `music_short.mp3` without `music.mp3`, so `validate` refuses it.
+
+`validate` reads only regular files directly in the folder and refuses a link in
+place of one.
+
+Each image is an uncompressed 32 bit DDS file: a 124 byte header after the
+signature, a 32 byte pixel format with the RGB and alpha flags, the masks
+`0x00FF0000`, `0x0000FF00`, `0x000000FF` and `0xFF000000`, and exactly
+`width * height * 4` bytes of pixels after the 128 byte header, stored blue,
+green, red, alpha. The writer sets the linear size flag and field.
+
+Each music file is bare MPEG audio Layer 3 frames and nothing else: MPEG-1,
+MPEG-2 or MPEG-2.5, at least one frame, and no ID3 tag before or after them. A
+frame is 144 (MPEG-1) or 72 (MPEG-2 and MPEG-2.5) times its bitrate in bits per
+second, divided by its sample rate in hertz, plus one byte when its padding bit
+is set. A frame that is not Layer 3, or has a free format bitrate or a reserved
+version, bitrate index or sample rate index, is refused, and so is any byte
+after the last whole frame. A Xing or Info frame counts as a frame, so a file
+that begins with one is accepted. The game's own greeting music is 22050 Hz
+stereo at 64 kbit/s. `audio` accepts other formats and adds a note to its
+result, and `validate` reports frames that differ in sample rate or channel mode
+as `mixed`. `audio` cuts a leading ID3v2 tag, with its footer when the tag has a
+real one, and a trailing ID3v1 tag from an MP3 file and copies the frames
+without encoding them again. The ID3v1 tag is the 128 bytes that start with
+`TAG` where the whole frames end, so the same bytes inside a frame are audio.
+
+The limits come from a table,
+[civilization_limits.toml](../res/civilization_limits.toml), compiled into the
+build: text is printable ASCII without `@` or `%`, names hold up to 63
+characters, the two optional lines 120 and an era bonus 80, there are exactly 16
+cities, no file passes 1 MiB, the icon and small portrait are 128 by 128, the
+large portrait is 304 high and at most 512 wide, and a music file is at most
+71136 bytes, or the file limit when that is smaller. ReRevved publishes the same
+table, and a build of the game with other limits is checked by passing its table
+with `--limits`. A table that lacks a limit is refused with the name of the
+first one missing. Each file the table names is a plain file name, never a path,
+so a table cannot reach outside the package folder. Validation reports one that
+is not.
+
+The manifest checks cover what a civilization package needs. The game applies
+its whole manifest grammar when it loads the package, and that decides whether a
+package loads.
 
 ## FPK v6 archive writing
 

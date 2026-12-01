@@ -2,8 +2,9 @@
 
 ## Layout and session state
 
-Every page has the title and tab bands, a centred page panel, a help strip and
-a prompt bar. The Files page arranges its panes inside the page panel.
+Every page has the title and tab bands, a centred page panel and a prompt bar.
+The Map page also has a help strip. The Workshop page's Files tab arranges its
+panes inside the page panel.
 The [user guide](user-guide.md#layout) describes their controls. The Files
 panes cannot be undocked and their splitters resize them, so there is no layout
 reset.
@@ -11,13 +12,13 @@ reset.
 The layout is saved in `layout.ini` in the Tools data folder:
 `%LOCALAPPDATA%\ReRevved Tools` on Windows, and `$XDG_DATA_HOME/rerevved-tools`
 (or `~/.local/share/rerevved-tools`) elsewhere. It holds the Files pane sizes.
-The current page is not saved. Tools writes no `imgui.ini` in the working
-directory. While `layout.ini` does not exist yet, it reads an `imgui.ini` found
-there as its starting layout. When no data folder is available, the layout is
-not saved. Every launch starts on the Map page unless a command line reference
-opens, which shows Files. `--smoke-test` never reads or writes the file and
-round trips layout in memory. Tools has no portable profile directory or game
-configuration file.
+The current page, the Workshop tab and the leader archive are not saved. Tools
+writes no `imgui.ini` in the working directory. While `layout.ini` does not
+exist yet, it reads an `imgui.ini` found there as its starting layout. When no
+data folder is available, the layout is not saved. Every launch starts on the
+Map page unless a command line reference opens, which shows the Files tab.
+`--smoke-test` never reads or writes the file and round trips layout in memory.
+Tools has no portable profile directory or game configuration file.
 
 ## Display scale
 

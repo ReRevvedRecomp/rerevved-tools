@@ -20,6 +20,10 @@ not establish compatibility with every retail file.
 | `rerevved_tools_terrain_dds_tests` | `rerevved_tools_terrain_dds` | Named map blends and lightmap DDS encoding, parser rejections and file writing |
 | `rerevved_tools_terrain_generator_tests` | `rerevved_tools_terrain_generator` | Terrain generation from map tiles: sizes, repeatability, sea depth, peaks, masks and mountain ranges |
 | `rerevved_tools_scenario_tests` | `rerevved_tools_scenario` | Scenario model, strict XML reader/writer and diagnostics |
+| `rerevved_tools_content_tests` | `rerevved_tools_content` | Asset manifest and attachment table parsing and rejections, the leader library, the leader viewer's loading, meshes, textures, shared decodes, texture and folder budgets, attachments, playback, camera and list filter, the model rasterizer's coverage, depth, texture sampling, huge or non finite texture coordinates, level choice, team tint and transparency, and the `rerevved-content` commands with their JSON, name escapes, exit codes and usage, the `store`, `piece`, `swap`, `obj` and `png` commands' new files and refusals, OBJ index bases, material names and triangles outside every group, manifests that share bytes, and FPK table errors for names outside the code page |
+| `rerevved_tools_workshop_tab_tests` | `rerevved_tools_workshop_tab` | The Workshop tabs' archive dialog answers, the typed path request where no dialog exists, what the textured picture is drawn from, the label of the worn attachment set and the leaders a filter lists |
+| `rerevved_tools_civilization_tests` | `rerevved_tools_civilization` | The built-in civilization limits table and table rejections, and the `civilization` commands: a new package and its refusals, PNG to DDS image bytes and slot sizes, MP3 tag removal, frame checks and the size limit, files never replaced, the preview sheet's regions and blended pixels, the manifest, definition, image and music faults `validate` names for one faulty package, and limits that name a file outside the package folder |
+| `rerevved_tools_gr2_tests` | `rerevved_tools_gr2` | GR2 reading in both profiles, every curve codec, string databases, file and document rejections, Oodle1 decoding with a reference checked stream, curve evaluation, skeleton posing, mesh, material and triangle group reading, skinning, rewriting a file with stored sections and with its own strings, writing a rigid piece with another mesh, swapping a weighted mesh of a model, OBJ mesh reading with and without bone groups, and the reader and writer limits: truncated Oodle1 streams, shorter arc quaternion blends, the string and material search bounds, stored output over the file limit, and templates whose fields sit outside the bytes a rewrite keeps |
 | `rerevved_tools_creator_tests` | `rerevved_tools_creator` | Map draft state, inspection independence, revision prerequisites and discard state |
 | `rerevved_tools_map_image_tests` | `rerevved_tools_map_image` | Map images generated from the tiles, with their DDS read back |
 | `rerevved_tools_smoke_input_tests` | `rerevved_tools_smoke_input` | Scripted smoke parsing, item matching and click hover checks |
@@ -74,10 +78,10 @@ readiness and export, and the save changes sheet. The export button stays
 disabled. Final checks compare the edited corner and preserved source/footer
 bytes. It does not fabricate a successful write receipt.
 
-The restart checks that the page returns to startup state (Map, or Files when
-a reference opened) with no map draft. A failed scheduled transition or restart
-check returns nonzero. CLI reference paths remain optional. No retail files are
-required.
+The restart checks that the page returns to startup state (Map, or the Files
+tab when a reference opened) with no map draft. A failed scheduled transition or
+restart check returns nonzero. CLI reference paths remain optional. No retail
+files are required.
 
 Hidden smoke checks rendering and lifetime boundaries. Native file and folder
 dialogs, native OS drop delivery, window resizing and letterboxing, partial

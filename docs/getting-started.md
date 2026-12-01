@@ -6,7 +6,8 @@ download retail content, or start the game.
 ## Start the application
 
 On Windows, unzip a [release](https://github.com/ReRevvedRecomp/rerevved-tools/releases)
-and run `rerevved-tools.exe`.
+and run `rerevved-tools.exe`. The zip also holds `rerevved-content.exe`, the
+command line tool described in the [user guide](user-guide.md#content-commands).
 
 To build it yourself, follow [Development](development.md). From the repository
 root, start the Windows Debug executable:
@@ -34,8 +35,8 @@ user guide covers where to put the pack and what blocks export.
 
 ## Inspect a file
 
-1. Choose `Open File` in the prompt bar on the Files page (`Ctrl+2`), or
-   press `Ctrl+O` there.
+1. Choose `Open File` in the prompt bar on the Workshop page's Files tab
+   (`Ctrl+2`, then `Files`), or press `Ctrl+O` there.
 2. Pick a file in the system dialog.
 3. Read the status in Inspector before Preview. A file can open for generic
    inspection even when its format parser fails.

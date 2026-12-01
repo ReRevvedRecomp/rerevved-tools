@@ -1,25 +1,29 @@
 # User guide
 
-ReRevved Tools has two pages: **Map** creates content, and **Files** opens
-game files read only for reference. Source files are never modified in place.
+ReRevved Tools has two pages: **Map** creates content, and **Workshop** shows
+the game's leaders and opens game files read only for reference. Source files
+are never modified in place.
 See [Configuration and files](configuration.md) for session persistence and
 output locations.
 
 ## Layout
 
-Tools opens on the Map page, or on Files when a command line reference opens.
+Tools opens on the Map page, or on the Workshop page's Files tab when a
+command line reference opens.
 The window is laid out like the game's menu screens:
 
 - The title band shows the ReRevved wordmark at the left. It is the window's
   title bar on Windows: it names the open map, with `*` while it has unsaved
-  changes, or the file open on Files, and holds minimise, maximise and close.
+  changes, the file open on Files or the archive listed on Leaders, and holds
+  minimise, maximise and close.
   Drag it to move the window and double-click it to maximise. The window edges
   resize it and Snap works as usual. Elsewhere the system title bar stays.
-- The tab band's first row switches pages: `Map` (`Ctrl+1`) and `Files`
-  (`Ctrl+2`). Its second row holds the Map tabs, and is empty on Files.
+- The tab band's first row switches pages: `Map` (`Ctrl+1`) and `Workshop`
+  (`Ctrl+2`). Its second row holds the tabs of the page: the Map tabs, or
+  `Leaders`, `Units` and `Files` on Workshop.
 - The page sits in a centred panel.
-- The help strip under the panel gives a hint for the current tab, with a
-  warning in amber when one applies.
+- On the Map page, the help strip under the panel gives a hint for the current
+  tab, with a warning in amber when one applies. Workshop has no help strip.
 - The prompt bar at the bottom holds the current tab's actions with their keys.
   `Menu` (`Esc`) always holds `About ReRevved Tools` and `Exit`. While a map is
   open it also holds `New Map`, `Open Map...` (`Ctrl+O`), `Save` (`Ctrl+S`) and
@@ -321,7 +325,270 @@ under GitHub's 100 MiB file limit. Existing folders and map files are never
 replaced, and the same plan writes the same bytes. `Open Map...` opens only
 packs that hold one map.
 
-## Files page
+## Content commands
+
+`rerevved-content` reads an archive and prints what it holds as JSON, without a
+window. It only reads its source, and the commands that write a file never
+replace one:
+
+```powershell
+.\out\build\win-amd64-debug\rerevved-content.exe entries C:\Games\ReRevved\leaderhead.FPK
+.\out\build\win-amd64-debug\rerevved-content.exe leaders C:\Games\ReRevved\leaderhead.FPK
+```
+
+`entries` lists every entry of an FPK version 6 archive with its index, name,
+payload offset and size. `leaders` reads each entry whose name ends in `.xml` as
+an [asset manifest](file-formats.md#asset-manifest) and lists its elements with
+their attributes. An element with a `file` attribute also reports `inArchive`,
+and `entrySize` when the archive holds that file. Names match without regard to
+ASCII letter case, and the first matching entry is reported. A manifest that
+cannot be read is listed with an `error` text, and the command carries on.
+
+`skeleton`, `mesh` and `clip` describe one [GR2](file-formats.md#gr2) entry,
+named without regard to ASCII letter case:
+
+```powershell
+.\out\build\win-amd64-debug\rerevved-content.exe skeleton C:\Games\ReRevved\leaderhead.FPK leader_model.gr2 C:\Games\ReRevved\Pregame.FPK
+.\out\build\win-amd64-debug\rerevved-content.exe mesh C:\Games\ReRevved\leaderhead.FPK leader_model.gr2 C:\Games\ReRevved\Pregame.FPK
+.\out\build\win-amd64-debug\rerevved-content.exe clip C:\Games\ReRevved\leaderhead.FPK leader_greeting.gr2 C:\Games\ReRevved\Pregame.FPK --values
+```
+
+The optional third path is a string archive, an FPK archive that holds
+`stringdatabase.gsd`. A GR2 entry that names its strings by index needs it.
+`skeleton` lists each skeleton with the name, parent index, transform and
+inverse world matrix of every bone. `mesh` lists each mesh with its vertex and
+triangle counts, whether its vertices are `weighted`, the `minimum` and
+`maximum` of its stored positions and the bones it follows. It also reports
+`hasNormals` and `hasTextureCoordinates`, each material with its `texture` entry
+name and the `textureSource` path that name comes from, and each triangle group
+with its material index and triangle range. `clip` lists each animation with its
+duration and time step, and each track group with the codec, degree, dimension,
+knot count and control row count of every track curve. `--values` adds the
+`knots` and `controls` of each curve to `clip`, and the `positions`, `normals`,
+`textureCoordinates` and `indices` of each mesh to `mesh`. This makes the output
+much larger.
+
+`pose` places the bones of a model entry at a time in seconds of a clip entry:
+
+```powershell
+.\out\build\win-amd64-debug\rerevved-content.exe pose C:\Games\ReRevved\leaderhead.FPK leader_model.gr2 leader_greeting.gr2 1.5 C:\Games\ReRevved\Pregame.FPK
+```
+
+It uses the first skeleton of the model and the first animation and track group
+of the clip. The output gives the clip `duration` and `timeStep`, the count of
+`trackedBones` that a track of the same name drives, and for every bone its
+`position` and its 16 value `world` matrix. A time past the duration gives the
+pose at the end of each curve.
+
+`store` writes one GR2 entry to a new file with its sections uncompressed, as
+[GR2](file-formats.md#gr2) describes:
+
+```powershell
+.\out\build\win-amd64-debug\rerevved-content.exe store C:\Games\ReRevved\units.FPK unit_model.gr2 C:\Work\unit_model_stored.gr2
+```
+
+The destination must not exist. The output gives the entry, the new file's name,
+the `sourceBytes` and `storedBytes` sizes and whether the file has its
+`ownStrings`. A string archive as a fourth path makes the new file hold its own
+strings in place of indices into `stringdatabase.gsd`. The new file holds the
+entry's content in another encoding, so the same rights cover it as the archive
+it came from.
+
+`piece` writes a rigid piece, such as a helmet, with the mesh of a Wavefront OBJ
+file in place of its own:
+
+```powershell
+.\out\build\win-amd64-debug\rerevved-content.exe piece C:\Games\ReRevved\units.FPK helmet.gr2 C:\Games\ReRevved\Pregame.FPK C:\Work\spike.obj C:\Work\spike.gr2 helmet=spike
+```
+
+The entry is the template, a GR2 file with one rigid mesh on one bone, as
+[GR2](file-formats.md#gr2) describes. The OBJ file holds triangles with a
+position, texture coordinate and normal at every corner, in the template's own
+space and units. Each `from=to` pair after the destination renames the strings
+whose file name is `from`, such as the mesh, model and bone names. The
+destination must not exist. The output gives the `template`, the new `file`, its
+`vertexCount`, `triangleCount` and `bytes`. The new file keeps the template's
+skeleton, material and texture names, so the same rights cover it as the archive
+the template came from.
+
+`obj` writes the meshes of a GR2 entry to a new Wavefront OBJ file, and `png`
+writes the first level of a DDS entry to a new PNG file:
+
+```powershell
+.\out\build\win-amd64-debug\rerevved-content.exe obj C:\Games\ReRevved\leaderhead.FPK leader_model.gr2 C:\Games\ReRevved\Pregame.FPK C:\Work\leader.obj
+.\out\build\win-amd64-debug\rerevved-content.exe png C:\Games\ReRevved\leaderhead.FPK leader_diff.dds C:\Work\leader_diff.png
+```
+
+The OBJ file holds every mesh as an object with its positions, and its texture
+coordinates and normals when the vertices store them, in the stored space and
+units. Each triangle group follows a `usemtl` line for its material. Triangles
+that no group holds, and meshes without groups, follow a `usemtl` line for a
+material of no image. It is called `None` unless a material already has that
+name, and then it takes a numeric suffix. Texture coordinate and normal indices
+are counted apart from position indices, across the meshes that write them. A
+material file of the same name with the extension `.mtl` is written beside it,
+and names for each material an image called after its texture entry with the
+extension `.png`. Materials that share a name get a numeric suffix so each keeps
+its own image, and so do texture entries whose names would give one image name.
+The output lists each material with that `texture` entry, which `png` converts.
+Bone weights and the skeleton are not exported. `png` reads the formats the DDS
+preview reads. The new files hold the entry's content in another encoding, so
+the same rights cover them as the archive they came from.
+
+`swap` writes a unit model with one of its weighted meshes, such as a weapon
+held in the hands, swapped for the mesh of a Wavefront OBJ file:
+
+```powershell
+.\out\build\win-amd64-debug\rerevved-content.exe swap C:\Games\ReRevved\units.FPK archer_model.gr2 C:\Games\ReRevved\Pregame.FPK Bow_new C:\Work\crossbow.obj C:\Work\crossbow_model.gr2
+```
+
+The entry is the template, and the fourth argument names the mesh to swap, as
+`mesh` lists it. [GR2](file-formats.md#gr2) describes the meshes that fit. The
+OBJ file holds triangles with a position, texture coordinate and normal at every
+corner, in the model's bind pose. Each `g` line names the bone the faces after
+it follow, which must be one the mesh is bound to. The `mesh` command lists them
+as `boneBindings`. The destination must not exist. The output gives the
+`template`, the `mesh`, the new `file`, its `vertexCount`, `triangleCount`, the
+`bones` the groups named and `bytes`. The new file keeps the template's
+skeleton, other meshes and materials, so the same rights cover it as the archive
+the template came from.
+
+`civilization` makes and checks a [civilization
+package](file-formats.md#civilization-package), the folder ReRevved loads as a
+custom civilization:
+
+```powershell
+.\out\build\win-amd64-debug\rerevved-content.exe civilization new northmen C:\Work
+.\out\build\win-amd64-debug\rerevved-content.exe civilization image C:\Work\symbol.png --slot icon C:\Work\northmen\icon.dds
+.\out\build\win-amd64-debug\rerevved-content.exe civilization audio C:\Work\greeting.mp3 --slot greet C:\Work\northmen\music.mp3
+.\out\build\win-amd64-debug\rerevved-content.exe civilization validate C:\Work\northmen
+.\out\build\win-amd64-debug\rerevved-content.exe civilization preview C:\Work\northmen C:\Work\northmen-sheet.png
+```
+
+`new` writes a folder named after the id inside a folder that exists. It holds
+`mod.toml` and `civilization.toml` with a placeholder value for every key, and
+the output lists the `missingImages` with the size each takes. The id is 1 to 63
+lowercase letters, digits and single hyphens, with no hyphen at either end.
+
+`image` writes an 8 bit RGB or RGBA PNG as the DDS file of a slot. `icon` and
+`leader` take 128 by 128 pixels, and `leader-large` takes a height of 304 and a
+width up to 512. Pixels are copied, never scaled, and a PNG of another size is
+refused.
+
+`audio` writes the MPEG audio Layer 3 frames of an MP3 file as an optional music
+file. `greet` suggests `music.mp3` and `greet-short` suggests `music_short.mp3`,
+and the slot changes nothing else. It removes an ID3v2 tag at the start and an
+ID3v1 tag at the end, and copies the frames without encoding them again. It
+refuses a file that is not whole frames or is over 71136 bytes, and names the
+duration that limit allows at the file's own bitrate. The output gives the
+`bytes`, `limit`, `frames`, `sampleRate`, `channelMode`, `bitrateKbit`
+(`"variable"` when the frame bitrates differ), `durationMs`, `tagBytesRemoved`
+and `notes`. A note says when the file is not 22050 Hz stereo at 64 kbit/s, the
+format of the game's own greeting music. A note also says when the first frame
+carries a Xing or Info header, which is kept.
+
+`validate` applies the game's limits to a package folder. It prints the `id`,
+the `civilization` and `leader` names, each image's size, and each music file's
+size, duration and format. `mixed` is set when a music file's frames differ in
+sample rate or channel mode. `music_short.mp3` without `music.mp3` is a fault
+because the game ignores it. A package with faults prints one line for every
+file and key at fault on standard error and exits with 1.
+
+`preview` writes a PNG sheet of a valid package: the large portrait at its own
+size in a 512 by 304 box, and the icon and small portrait over a dark, a light
+and a team colour panel. This shows clear edges and framing without the game. It
+is not a picture of a game screen, and its `regions` give the place of each
+image on the sheet.
+
+No command replaces a folder or file that exists. `validate`, `image`, `audio`
+and `preview` take `--limits <file>` to read the limits table of another game
+version in place of the one built in. A package holds only what you put in it,
+so use your own art and music, not files taken from the game. No encoder runs.
+One way to make a suitable MP3 from a WAV file is
+`ffmpeg -i greeting.wav -ar 22050 -ac 2 -b:a 64k -c:a libmp3lame -id3v2_version 0 -write_xing 0 greeting.mp3`,
+which writes no ID3 tag and no Xing header.
+
+JSON goes to standard output and diagnostics to standard error. Bytes outside
+printable ASCII in a name appear as `\u00XX` escapes of the byte value. The exit
+code is 0 on success, 1 when a source cannot be read or is refused, and 2 for an
+unknown or incomplete command, which prints the usage text.
+
+## Workshop page
+
+Workshop has three tabs. It opens on `Leaders` and keeps the tab you last chose
+while Tools runs.
+
+`Leaders` lists the leaders of a leader archive. Choose `Choose Archive` in the
+prompt bar, press `Ctrl+O`, or drop the archive on the tab. Where the system has
+no file dialog, `Choose Archive` asks for the archive's path instead. Each of
+the two archive tabs keeps its own archive. The archive is an FPK file that
+holds one asset manifest per leader, and it is only read. The list shows one row
+per manifest, named by the manifest without its extension. Selecting a leader
+shows the model, clips and textures its manifest names. A clip row gives the
+clip name, its layer when it has one, and its file. Each file is marked
+`In archive` or `Missing`, by name without regard to ASCII letter case. A leader
+with a missing file or an unreadable manifest is drawn in amber. An archive
+without manifests is refused with a message.
+
+The view above the clip list draws the selected leader in the pose the model
+stores. `Textured` draws its surfaces with their textures, `Outline` draws its
+meshes as faint triangle outlines, `Bones` draws its skeleton as lines between
+bones, and `Both` draws outlines and bones. A model without a mesh always shows
+its bones. The view uses the first model the manifest names.
+
+Pick a clip row to play it, and pick the same row again to return to the stored
+pose. A clip loops. `Pause` and `Play` stop and resume it, the slider moves to a
+time and pauses there, and `0.25x`, `0.5x` and `1x` set the speed. While a clip
+plays, the mesh follows the bones, and a bone the clip does not drive is drawn
+faint. Picking a clip fits the figure again and keeps the angle.
+
+Drag in the view to turn it, drag with the right button to move it, and turn the
+wheel to zoom. `Fit View` restores the starting view.
+
+A unit that has an [attachment table](file-formats.md#asset-manifest) shows
+`Wears` under the playback row. Its menu lists the civilization codes of that
+table, and choosing one puts every piece the table gives that civilization on
+the unit. `Nothing` takes them off. The choice stays while you move to another
+unit whose table has the same code. Each piece stands on the bone its row names
+and follows it through a clip. A unit may wear pieces named after another unit,
+because the table decides and the file names do not.
+
+Each surface takes the texture its material names. The view looks for that
+texture by file name, without regard to ASCII letter case, in the archive and
+then in the other FPK archives of the same folder. A surface whose texture is
+missing or unreadable is drawn plain grey, and the view names the first such
+texture. Names that point at one range of an archive share one decoded copy. The
+textures the shown model uses may hold 512 MiB of decoded pixels together, and a
+texture that would pass that is not read. Taking an attachment set off lets go
+of the textures only it used. The view reads the tables of the other archives in
+the folder until they have taken 64 MiB, so a larger folder may leave a texture
+unfound. Surfaces are lit from the viewer's side. Normal maps and specular maps
+are not applied.
+
+The two tabs read a texture's stored alpha differently. On `Units` it marks the
+cloth that takes a team colour, and the swatches beside `Fit View` choose that
+colour. They are sample colours, not the game's own team colours. A material
+whose name contains `no_team` is drawn without a team colour. On `Leaders` the
+stored alpha is transparency, so hair and eyelashes show what is behind them.
+Both rules are read from the textures themselves and may not match the game for
+every model.
+
+Most clips name their strings by index into a string database. The view looks
+for it in `Pregame.FPK` in the leader archive's folder, by name without regard
+to ASCII letter case. A model or clip that cannot be read shows the reason in
+the view.
+
+`Units` is the same view over a unit archive. Its manifests cover units and the
+attachments a civilization adds to a unit, such as a helmet, so the list is
+long. Attachment tables are not listed. An attachment often has a single bone
+and no clips.
+
+The box above either list shows only the rows whose name holds the text you
+type, without regard to ASCII letter case. Opening another archive clears it.
+
+`Files` is described below.
+
+## Files tab
 
 Files arranges Sources, Preview and Inspector as side by side panes. Open Files
 at the top of Sources lists the open files: click one to show it, or its `x` to
@@ -337,11 +604,12 @@ map.
 Use any of these entry points:
 
 - Choose `Open File` in the Files prompt bar or press `Ctrl+O` on the Files
-  page. The system file dialog opens. When it is unavailable, a path field
+  tab. The system file dialog opens. When it is unavailable, a path field
   appears instead.
-- Drop one or more files onto the window. They open on the Files page.
+- Drop one or more files onto the window. They open on the Files tab, except
+  an FPK archive dropped on the Leaders or Units tab, which is listed there.
 - Pass one or more file paths on the `rerevved-tools` command line. Dropped and
-  command line references switch to the Files page.
+  command line references switch to the Files tab.
 - Double-click a regular file in Sources, or select it and choose `Open`.
 
 A typed path rejected by file I/O leaves the field, input, and exact error

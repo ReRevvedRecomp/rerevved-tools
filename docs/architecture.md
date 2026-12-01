@@ -65,8 +65,22 @@ navigation, layout, presentation formatting, and Preview interaction.
   retains generic inspection rather than discarding the document.
 - Application composes a fixed shell over a blue backdrop: a title band, a two
   row tab band, a centred page panel, a help strip, a prompt bar and notices. It
-  selects one page (Map or Files) and routes the prompt bar's actions and keys
-  to that page. The Files page hosts a tab free dockspace that cannot be
+  selects one page (Map or Workshop) and routes the prompt bar's actions and keys
+  to that page. Workshop has the Leaders, Units and Files tabs. The Leaders and
+  Units tabs are one view, each over its own archive. The view draws a
+  `LeaderLibrary` that the core reads from that archive. `LeaderViewer` holds
+  the selected leader's skeleton, meshes, textures, clip, time and orbit camera
+  without any UI dependency. The tab poses and skins it through the core each
+  frame and draws the projected triangle edges and bones as lines. For the
+  textured view, `model_raster` draws the triangles on the CPU with a depth
+  buffer into an RGBA picture at twice the view's size. The tab uploads that
+  picture as one OpenGL texture when the pose, camera, size or team colour
+  changes. The tab kind chooses whether stored alpha tints or covers. Covering
+  parts are drawn from the most solid texture to the least, so a clear surface
+  blends over what is behind it. The tab also lists the attachment sets a unit
+  can wear from the unit's attachment table and places a worn mesh on its bone.
+  No GPU model rendering is involved. The Files tab hosts a tab free dockspace
+  that cannot be
   undocked for InspectionPane's Sources, Preview and Inspector windows. Format
   viewers draw the active reference Preview content rather than separate
   windows. A small widget kit (`ui_widgets`) and theme (`ui_theme`, embedded
@@ -84,6 +98,9 @@ navigation, layout, presentation formatting, and Preview interaction.
   draft and writes it through the asset pack writer. The windowless
   `rerevved-map-suite` executable reuses these draft, image and export sources
   to write a suite of map packs from a plan file.
+- The windowless `rerevved-content` executable in `src/cli/` links only the
+  core library and the PNG writer. Its commands take their arguments and
+  output streams as parameters, so tests run them without a process.
 - Each archive owns its selected entry, explicit embedded format choice,
   extraction input/results, optional opened document, and embedded preview
   state.
@@ -234,12 +251,13 @@ Every change must preserve these constraints:
 
 ## Dependencies and warnings
 
-Dear ImGui docking, GLFW, dr_libs (dr_mp3), and stb (PNG decoding and writing)
-are fetched at exact revisions. The Inter and Lucide font files are fetched by
-URL with a SHA-256 check and embedded in the executable. The core, application,
-and tests use `/W4 /permissive-` under MSVC or `-Wall -Wextra -Wpedantic`
-otherwise. Fetched targets keep their upstream warnings so dependency
-diagnostics do not redefine the ReRevved Tools build contract.
+Dear ImGui docking, GLFW, dr_libs (dr_mp3), stb (PNG decoding and writing),
+and toml++ (civilization package text) are fetched at exact revisions. The
+Inter and Lucide font files are fetched by URL with a SHA-256 check and
+embedded in the executable. The core, application, and tests use
+`/W4 /permissive-` under MSVC or `-Wall -Wextra -Wpedantic` otherwise. Fetched
+targets keep their upstream warnings so dependency diagnostics do not redefine
+the ReRevved Tools build contract.
 
 See [Development](development.md) for configure, build, and verification
 commands. See the [User guide](user-guide.md) for current application workflows.

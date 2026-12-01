@@ -15,7 +15,9 @@ Map maker and game file inspector for ReRevved.
 ## Install
 
 [Download the latest release](https://github.com/ReRevvedRecomp/rerevved-tools/releases),
-unzip it, and run `rerevved-tools.exe`. There is no installer.
+unzip it, and run `rerevved-tools.exe`. The zip also holds
+`rerevved-content.exe`, the
+[command line tool](docs/user-guide.md#content-commands). There is no installer.
 [Getting started](docs/getting-started.md) covers your first map.
 
 ## System requirements
@@ -62,6 +64,7 @@ Ask for help and report problems on [Discord](https://discord.gg/j6VttvdnMD).
 
 - [Dear ImGui](https://github.com/ocornut/imgui), [GLFW](https://github.com/glfw/glfw),
   [dr_libs](https://github.com/mackron/dr_libs), [stb](https://github.com/nothings/stb),
+  [toml++](https://github.com/marzer/tomlplusplus),
   [Inter](https://github.com/rsms/inter) and [Lucide](https://github.com/lucide-icons/lucide).
   Their terms are in [Dependency licenses](licenses/README.md).
 - [ReXGlue](https://github.com/rexglue/rexglue-sdk) and Xenia authors. Format

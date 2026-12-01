@@ -23,8 +23,8 @@ installation tools. Python is used there to install clang-format, not by
 ReRevved Tools itself.
 
 The first configure needs access to the pinned GLFW, Dear ImGui, dr_libs, stb,
-Inter, and Lucide sources through CMake FetchContent. Exact revisions, and
-SHA-256 hashes for the font archives, live in
+toml++, Inter, and Lucide sources through CMake FetchContent. Exact revisions,
+and SHA-256 hashes for the font archives, live in
 [dependencies.cmake](../cmake/dependencies.cmake). Terms are recorded in
 [Dependency licenses](../licenses/README.md). Parser tests are GPU free, but
 this CMake project still configures the GUI dependencies and requires OpenGL.
@@ -37,8 +37,9 @@ this CMake project still configures the GUI dependencies and requires OpenGL.
 | `win-amd64-release` | Windows AMD64 Release | `out/build/win-amd64-release/rerevved-tools.exe` |
 | `linux-amd64-debug` | Linux AMD64 Debug | `out/build/linux-amd64-debug/rerevved-tools` |
 
-The build also produces `rerevved-map-suite` in the same directory. There is no
-installer or CMake install rule. Run the executables from their build directory.
+The build also produces `rerevved-map-suite` and `rerevved-content` in the same
+directory. There is no installer or CMake install rule. Run the executables from
+their build directory.
 The Windows Release preset links the C++ runtime statically, so its executable
 needs no Visual C++ redistributable.
 
@@ -49,8 +50,9 @@ publishes that version through the
 [release workflow](../.github/workflows/release.yml). To release, raise the
 version. The workflow verifies the Windows Release preset, then attaches the
 zip that `scripts\package.ps1` makes from `out/build/win-amd64-release`, which
-holds `rerevved-tools.exe`, `LICENSE`, `README.md` and `licenses/`. It writes to
-`out/package` and refuses to replace an existing package.
+holds `rerevved-tools.exe`, `rerevved-content.exe`, `LICENSE`, `README.md` and
+`licenses/`. It writes to `out/package` and refuses to replace an existing
+package.
 
 ## Build and check
 
