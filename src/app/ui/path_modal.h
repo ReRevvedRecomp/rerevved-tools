@@ -12,6 +12,7 @@ enum class PathModalKind
 {
     TextureSource,
     OutputParent,
+    ArchiveFile,
 };
 
 enum class PathModalAction

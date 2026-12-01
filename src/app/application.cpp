@@ -45,6 +45,7 @@ constexpr float kPanelWidth = 1240.0F;
 constexpr std::array             kSteps{ MapStep::EditGrid, MapStep::Review };
 const std::array<std::string, 2> kStepLabels{ "Grid", "Export" };
 const std::array<std::string, 2> kStartLabels{ "Create", "Recent" };
+const std::array<std::string, 3> kWorkshopLabels{ "Leaders", "Units", "Files" };
 
 struct Rect
 {
@@ -153,8 +154,25 @@ Application::~Application()
 void Application::selectPage(Page target)
 {
     page = target;
-    creator.SetInspectionVisible(target == Page::Files);
+    creator.SetInspectionVisible(filesShown());
     transitionFailure.reset();
+}
+
+bool Application::filesShown() const
+{
+    return page == Page::Workshop && workshopTab == WorkshopTab::Files;
+}
+
+void Application::showFiles()
+{
+    workshopTab = WorkshopTab::Files;
+    selectPage(Page::Workshop);
+}
+
+void Application::selectWorkshopTab(WorkshopTab tab)
+{
+    workshopTab = tab;
+    creator.SetInspectionVisible(filesShown());
 }
 
 bool Application::OpenPath(const std::filesystem::path& path, OpenOrigin origin)
@@ -162,7 +180,7 @@ bool Application::OpenPath(const std::filesystem::path& path, OpenOrigin origin)
     const bool opened = inspection.OpenPath(path, origin);
     if (opened && (origin == OpenOrigin::Drop || origin == OpenOrigin::CommandLine))
     {
-        selectPage(Page::Files);
+        showFiles();
     }
     if (!opened)
     {
@@ -171,10 +189,29 @@ bool Application::OpenPath(const std::filesystem::path& path, OpenOrigin origin)
     return opened;
 }
 
+LeadersTabState* Application::assetTab()
+{
+    if (page != Page::Workshop || workshopTab == WorkshopTab::Files)
+    {
+        return nullptr;
+    }
+    return workshopTab == WorkshopTab::Units ? &units : &leaders;
+}
+
+const LeadersTabState* Application::assetTab() const
+{
+    return const_cast<Application*>(this)->assetTab();
+}
+
 void Application::DropPaths(std::span<const std::filesystem::path> paths)
 {
     for (const auto& path : paths)
     {
+        if (auto* assets = assetTab(); assets && IsLeaderArchivePath(path))
+        {
+            OpenLeaderArchive(*assets, path);
+            continue;
+        }
         static_cast<void>(OpenPath(path, OpenOrigin::Drop));
     }
 }
@@ -658,7 +695,7 @@ bool Application::SetSmokeTestState(unsigned int frame)
             selectPage(Page::Map);
             return !creator.Map().started;
         case 2:
-            selectPage(Page::Files);
+            showFiles();
             return creator.InspectionVisible();
         case 4:
         {
@@ -727,7 +764,7 @@ bool Application::SetSmokeTestState(unsigned int frame)
 
 bool Application::CheckSmokeTestRestart(bool referenceOpened) const
 {
-    return page == (referenceOpened ? Page::Files : Page::Map) && !creator.Map().started;
+    return (referenceOpened ? filesShown() : page == Page::Map) && !creator.Map().started;
 }
 
 void Application::refreshProtectedPaths()
@@ -763,7 +800,7 @@ void Application::Draw()
     {
         CancelMapEditorStroke(creator, mapEditor);
     }
-    inspection.Draw(page == Page::Files);
+    inspection.Draw(filesShown());
     creator.SetInspection(inspection.Selection());
     drawAboutPopup();
     // Sync before taking the saved snapshot so opening a map does not mark it as unsaved.
@@ -805,13 +842,17 @@ void Application::handleShortcuts()
         }
         if (ImGui::IsKeyPressed(ImGuiKey_2, false))
         {
-            selectPage(Page::Files);
+            selectPage(Page::Workshop);
         }
         if (ImGui::IsKeyPressed(ImGuiKey_O, false))
         {
-            if (page == Page::Files)
+            if (filesShown())
             {
                 inspection.RequestOpen();
+            }
+            else if (auto* assets = assetTab())
+            {
+                assets->requestChoose = fileDialogs;
             }
             else
             {
@@ -822,7 +863,7 @@ void Application::handleShortcuts()
         {
             static_cast<void>(saveMap(io.KeyShift));
         }
-        if (page == Page::Files && ImGui::IsKeyPressed(ImGuiKey_W, false))
+        if (filesShown() && ImGui::IsKeyPressed(ImGuiKey_W, false))
         {
             if (const auto* active = inspection.Workspace().Active())
             {
@@ -878,10 +919,15 @@ void Application::selectMapStep(int index)
 
 std::string Application::title() const
 {
-    if (page == Page::Files)
+    if (filesShown())
     {
         const auto* active = inspection.Workspace().Active();
         return active ? SourceLabel(*active) : std::string();
+    }
+    if (page == Page::Workshop)
+    {
+        const auto* assets = assetTab();
+        return assets && assets->library ? PathToUtf8(assets->archive.filename()) : std::string();
     }
     if (!creator.Map().started)
     {
@@ -893,11 +939,9 @@ std::string Application::title() const
 
 std::pair<std::string, std::string> Application::helpText() const
 {
-    if (page == Page::Files)
+    if (page == Page::Workshop)
     {
-        return { inspection.Workspace().Active() ? "Pick an entry to preview it. Extracting writes a new file and never changes the archive."
-                                                 : "Open a game file or browse a folder to look inside it. Drop files anywhere in the window.",
-                 {} };
+        return {};
     }
     const auto& draft = creator.Map();
     if (!draft.started)
@@ -927,7 +971,8 @@ void Application::drawShell()
     panelRight           = panelLeft + width;
 
     const auto [line, note]  = helpText();
-    const float helpHeight   = ImGui::GetTextLineHeight() * 2.0F + 2.0F + 20.0F;
+    const bool  helpShown    = !line.empty() || !note.empty();
+    const float helpHeight   = helpShown ? ImGui::GetTextLineHeight() * 2.0F + 2.0F + 20.0F : 0.0F;
     const float titleHeight  = 48.0F;
     const float tabsHeight   = 82.0F;
     const float footerHeight = 60.0F;
@@ -938,7 +983,10 @@ void Application::drawShell()
     drawTitleBand(top, titleHeight);
     drawTabBand(top + titleHeight, tabsHeight);
     drawPanel(top + titleHeight + tabsHeight + gap, bottom - footerHeight - helpHeight - gap);
-    drawHelpStrip(bottom - footerHeight - helpHeight, helpHeight, line, note);
+    if (helpShown)
+    {
+        drawHelpStrip(bottom - footerHeight - helpHeight, helpHeight, line, note);
+    }
     drawFooter(bottom - footerHeight, footerHeight);
 }
 
@@ -1039,17 +1087,25 @@ void Application::drawTabBand(float top, float height)
         drawList->AddLine(ImVec2(rect.min.x, rect.max.y - 1.0F), ImVec2(rect.max.x, rect.max.y - 1.0F), IM_COL32(10, 28, 80, 255));
         const float width = rect.max.x - rect.min.x;
 
-        static const std::array<std::string, 2> kPages{ "Map", "Files" };
+        static const std::array<std::string, 2> kPages{ "Map", "Workshop" };
         int                                     selectedPage = page == Page::Map ? 0 : 1;
         const float                             pagesTop     = top + 8.0F;
         ImGui::SetCursorScreenPos(ImVec2(rect.min.x + std::max(0.0F, (width - ui::TextTabsWidth(kPages, true)) * 0.5F), pagesTop));
         if (ui::TextTabs("pages", kPages, selectedPage, true))
         {
-            selectPage(selectedPage == 0 ? Page::Map : Page::Files);
+            selectPage(selectedPage == 0 ? Page::Map : Page::Workshop);
         }
 
-        // Files leaves the second row empty, so the panel never moves between pages.
-        if (page == Page::Map)
+        if (page == Page::Workshop)
+        {
+            int selected = static_cast<int>(workshopTab);
+            ImGui::SetCursorScreenPos(ImVec2(rect.min.x + std::max(0.0F, (width - ui::TextTabsWidth(kWorkshopLabels, false)) * 0.5F), pagesTop + 33.0F));
+            if (ui::TextTabs("workshop", kWorkshopLabels, selected, false))
+            {
+                selectWorkshopTab(static_cast<WorkshopTab>(selected));
+            }
+        }
+        else
         {
             const bool started  = creator.Map().started;
             int        selected = started ? mapStepIndex() : mapEditor.startTab;
@@ -1076,9 +1132,9 @@ void Application::drawPanel(float top, float bottom)
     const Rect rect{ ImVec2(panelLeft, top), ImVec2(panelRight, std::max(top + 40.0F, bottom)) };
     if (beginPanel("##Canvas", rect, true, ImVec2(0.0F, 0.0F), ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
     {
-        if (page == Page::Files)
+        if (page == Page::Workshop)
         {
-            drawFilesPage();
+            drawWorkshopPage();
         }
         else
         {
@@ -1169,7 +1225,14 @@ void Application::drawFooter(float top, float height)
 
         std::vector<Prompt> prompts;
         const auto&         draft = creator.Map();
-        if (page == Page::Files)
+        if (auto* assets = assetTab())
+        {
+            prompts.push_back({ assets == &units ? "Choose Archive##choose-unit-archive" : "Choose Archive##choose-leader-archive", "Ctrl+O", true, fileDialogs, "File dialogs are off in this run.", [assets]
+                                {
+                                    assets->requestChoose = true;
+                                } });
+        }
+        else if (page == Page::Workshop)
         {
             if (const auto* active = inspection.Workspace().Active())
             {
@@ -1428,6 +1491,23 @@ void Application::drawGridView()
     if (ImGui::BeginChild("##tile-column", ImVec2(0.0F, available.y), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground | kFixedFlags))
     {
         DrawMapTileInspector(mapEditor);
+    }
+    ImGui::EndChild();
+}
+
+void Application::drawWorkshopPage()
+{
+    if (workshopTab == WorkshopTab::Files)
+    {
+        drawFilesPage();
+        return;
+    }
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(20.0F, 14.0F));
+    const bool open = ImGui::BeginChild("##workshop-body", ImVec2(0.0F, 0.0F), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoBackground);
+    ImGui::PopStyleVar();
+    if (open)
+    {
+        DrawLeadersTab(workshopTab == WorkshopTab::Units ? units : leaders);
     }
     ImGui::EndChild();
 }

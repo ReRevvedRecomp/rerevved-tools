@@ -8,6 +8,7 @@
 #include "map/map_images.h"
 #include "map/scenario_editor.h"
 #include "ui/wordmark.h"
+#include "workshop/leaders_tab.h"
 
 #include <array>
 #include <chrono>
@@ -28,6 +29,13 @@ namespace rerevved::tools
 enum class Page
 {
     Map,
+    Workshop,
+};
+
+enum class WorkshopTab
+{
+    Leaders,
+    Units,
     Files,
 };
 
@@ -59,11 +67,16 @@ public:
 
 private:
     void                                              selectPage(Page target);
+    [[nodiscard]] bool                                filesShown() const;
+    void                                              showFiles();
+    void                                              selectWorkshopTab(WorkshopTab tab);
     void                                              handleShortcuts();
     [[nodiscard]] int                                 mapStepIndex() const;
     void                                              selectMapStep(int index);
     [[nodiscard]] std::string                         title() const;
     [[nodiscard]] std::pair<std::string, std::string> helpText() const;
+    [[nodiscard]] LeadersTabState*                    assetTab();
+    [[nodiscard]] const LeadersTabState*              assetTab() const;
     void                                              drawShell();
     void                                              drawTitleBand(float top, float height);
     void                                              drawTabBand(float top, float height);
@@ -76,6 +89,7 @@ private:
     // Generate missing images in the background, or stale ones after leaving the grid.
     // Accept the result only if its tiles still match.
     void                        syncMapImages();
+    void                        drawWorkshopPage();
     void                        drawFilesPage();
     void                        drawAboutPopup();
     void                        drawUnsavedPopup();
@@ -104,6 +118,8 @@ private:
 
     CreatorWorkspace                        creator;
     InspectionPane                          inspection;
+    LeadersTabState                         leaders;
+    LeadersTabState                         units = MakeUnitsTabState();
     Wordmark                                wordmark;
     MapEditorState                          mapEditor;
     ScenarioEditorState                     scenarioEditor;
@@ -133,6 +149,7 @@ private:
     // The tiles whose image generation failed, so it is not retried every frame.
     std::optional<std::array<std::byte, kMapCoreSize>> imagesFailedFor;
     Page                                               page                = Page::Map;
+    WorkshopTab                                        workshopTab         = WorkshopTab::Leaders;
     float                                              panelLeft           = 0.0F;
     float                                              panelRight          = 0.0F;
     bool                                               requestMenu         = false;

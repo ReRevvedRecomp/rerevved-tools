@@ -3,6 +3,24 @@ target_link_libraries(rerevved_tools_asset_pack_tests PRIVATE rerevved_tools_cor
 rerevved_tools_enable_warnings(rerevved_tools_asset_pack_tests)
 add_test(NAME rerevved_tools_asset_pack COMMAND rerevved_tools_asset_pack_tests)
 
+add_executable(rerevved_tools_workshop_tab_tests
+    src/app/ui/native_dialog.cpp
+    src/app/ui/path_modal.cpp
+    src/app/ui/ui_theme.cpp
+    src/app/ui/ui_widgets.cpp
+    src/app/workshop/leader_viewer.cpp
+    src/app/workshop/leaders_tab.cpp
+    src/app/workshop/model_raster.cpp
+    tests/workshop_tab_tests.cpp
+)
+target_include_directories(rerevved_tools_workshop_tab_tests PRIVATE src src/app)
+target_link_libraries(rerevved_tools_workshop_tab_tests PRIVATE rerevved_tools_core rerevved_tools_imgui rerevved_tools_fonts)
+if(WIN32)
+    target_link_libraries(rerevved_tools_workshop_tab_tests PRIVATE ole32 shell32 uuid)
+endif()
+rerevved_tools_enable_warnings(rerevved_tools_workshop_tab_tests)
+add_test(NAME rerevved_tools_workshop_tab COMMAND rerevved_tools_workshop_tab_tests)
+
 add_executable(rerevved_tools_gr2_tests tests/gr2_tests.cpp)
 target_include_directories(rerevved_tools_gr2_tests PRIVATE src)
 target_link_libraries(rerevved_tools_gr2_tests PRIVATE rerevved_tools_core)

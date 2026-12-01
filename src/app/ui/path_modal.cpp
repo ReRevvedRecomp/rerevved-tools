@@ -36,8 +36,9 @@ PathModalAction DrawPathModal(PathModalState& state)
         ImGui::EndPopup();
         return PathModalAction::None;
     }
-    const bool source = state.kind == PathModalKind::TextureSource;
-    ImGui::TextWrapped("%s", source ? "Import an immutable source from your external editor." : "Choose an existing output parent. The pack ID names a new child directory.");
+    const bool source  = state.kind == PathModalKind::TextureSource;
+    const bool archive = state.kind == PathModalKind::ArchiveFile;
+    ImGui::TextWrapped("%s", source ? "Import an immutable source from your external editor." : (archive ? "Enter the path of an FPK archive. It is only read." : "Choose an existing output parent. The pack ID names a new child directory."));
     if (source)
     {
         if (ImGui::RadioButton("PNG source", state.sourceKind == TextureSourceKind::Png))
@@ -52,13 +53,13 @@ PathModalAction DrawPathModal(PathModalState& state)
         ImGui::TextWrapped("Extension hint: %s. The selected source kind controls parsing.", extension.empty() ? "none" : extension.c_str());
     }
     ImGui::SetNextItemWidth(-1);
-    const bool enter = ImGui::InputText(source ? "Source path" : "Output parent path", state.path.data(), state.path.size(), ImGuiInputTextFlags_EnterReturnsTrue);
+    const bool enter = ImGui::InputText(source ? "Source path" : (archive ? "Archive path" : "Output parent path"), state.path.data(), state.path.size(), ImGuiInputTextFlags_EnterReturnsTrue);
     if (!state.diagnostic.empty())
     {
         ImGui::TextWrapped("%s", state.diagnostic.c_str());
     }
     PathModalAction action = PathModalAction::None;
-    if (ImGui::Button(source ? "Import Source" : "Use Output Parent") || enter)
+    if (ImGui::Button(source ? "Import Source" : (archive ? "Open Archive" : "Use Output Parent")) || enter)
     {
         if (state.path[0] == '\0')
         {

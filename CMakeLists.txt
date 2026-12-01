@@ -65,6 +65,7 @@ add_library(rerevved_tools_stb_image_write STATIC src/third_party/stb_image_writ
 target_include_directories(rerevved_tools_stb_image_write SYSTEM PUBLIC ${stb_SOURCE_DIR})
 
 add_library(rerevved_tools_core STATIC
+    src/core/asset_manifest.cpp
     src/core/asset_pack_writer.cpp
     src/core/dds_document.cpp
     src/core/fpk_table.cpp
@@ -82,6 +83,7 @@ add_library(rerevved_tools_core STATIC
     src/core/gr2_pose.cpp
     src/core/gr2_writer.cpp
     src/core/heights_dds.cpp
+    src/core/leader_library.cpp
     src/core/map_bundle_writer.cpp
     src/core/map_document.cpp
     src/core/mp3_document.cpp
@@ -139,6 +141,9 @@ add_executable(rerevved-tools
     src/app/ui/native_dialog.cpp
     src/app/ui/window_chrome.cpp
     src/app/ui/wordmark.cpp
+    src/app/workshop/leader_viewer.cpp
+    src/app/workshop/leaders_tab.cpp
+    src/app/workshop/model_raster.cpp
 )
 
 if(WIN32)

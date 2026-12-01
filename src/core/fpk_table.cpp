@@ -15,6 +15,12 @@ std::uint32_t readU32(const unsigned char* bytes)
     return std::uint32_t(bytes[0]) | std::uint32_t(bytes[1]) << 8U | std::uint32_t(bytes[2]) << 16U | std::uint32_t(bytes[3]) << 24U;
 }
 
+std::string fileNameText(const std::filesystem::path& path)
+{
+    const auto name = path.filename().u8string();
+    return { name.begin(), name.end() };
+}
+
 } // namespace
 
 std::expected<std::vector<FpkTableEntry>, std::string> ReadFpkTable(const std::filesystem::path& archive, std::uint32_t maximumEntries, std::uint64_t* tableBudget)
@@ -22,7 +28,7 @@ std::expected<std::vector<FpkTableEntry>, std::string> ReadFpkTable(const std::f
     std::uint64_t tableBytes = 0;
     auto          table      = [&]() -> std::expected<std::vector<FpkTableEntry>, std::string>
     {
-        const auto      failure = std::unexpected(archive.filename().string() + " is not a readable FPK archive.");
+        const auto      failure = std::unexpected(fileNameText(archive) + " is not a readable FPK archive.");
         std::error_code error;
         const auto      fileSize = std::filesystem::file_size(archive, error);
         std::ifstream   in(archive, std::ios::binary);
@@ -84,13 +90,13 @@ std::expected<std::vector<std::byte>, std::string> ReadFpkTableEntry(const FpkTa
 {
     if (entry.size > maximumSize)
     {
-        return std::unexpected(entry.archive.filename().string() + " has an oversized " + entry.name + " entry.");
+        return std::unexpected(fileNameText(entry.archive) + " has an oversized " + entry.name + " entry.");
     }
     std::vector<std::byte> bytes(entry.size);
     std::ifstream          in(entry.archive, std::ios::binary);
     if (!in || !in.seekg(static_cast<std::streamoff>(entry.offset)) || !in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size())))
     {
-        return std::unexpected("Could not read " + entry.archive.filename().string() + ".");
+        return std::unexpected("Could not read " + fileNameText(entry.archive) + ".");
     }
     return bytes;
 }
