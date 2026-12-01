@@ -3,6 +3,17 @@ target_link_libraries(rerevved_tools_asset_pack_tests PRIVATE rerevved_tools_cor
 rerevved_tools_enable_warnings(rerevved_tools_asset_pack_tests)
 add_test(NAME rerevved_tools_asset_pack COMMAND rerevved_tools_asset_pack_tests)
 
+add_executable(rerevved_tools_content_tests
+    ${REREVVED_TOOLS_CONTENT_SOURCES}
+    src/app/workshop/leader_viewer.cpp
+    src/app/workshop/model_raster.cpp
+    tests/content_tests.cpp
+)
+target_include_directories(rerevved_tools_content_tests PRIVATE src src/app)
+target_link_libraries(rerevved_tools_content_tests PRIVATE rerevved_tools_core rerevved_tools_stb_image_write)
+rerevved_tools_enable_warnings(rerevved_tools_content_tests)
+add_test(NAME rerevved_tools_content COMMAND rerevved_tools_content_tests)
+
 add_executable(rerevved_tools_workshop_tab_tests
     src/app/ui/native_dialog.cpp
     src/app/ui/path_modal.cpp
@@ -20,6 +31,15 @@ if(WIN32)
 endif()
 rerevved_tools_enable_warnings(rerevved_tools_workshop_tab_tests)
 add_test(NAME rerevved_tools_workshop_tab COMMAND rerevved_tools_workshop_tab_tests)
+
+add_executable(rerevved_tools_civilization_tests
+    ${REREVVED_TOOLS_CONTENT_SOURCES}
+    tests/civilization_tests.cpp
+)
+target_include_directories(rerevved_tools_civilization_tests PRIVATE src)
+target_link_libraries(rerevved_tools_civilization_tests PRIVATE rerevved_tools_core rerevved_tools_stb_image_write)
+rerevved_tools_enable_warnings(rerevved_tools_civilization_tests)
+add_test(NAME rerevved_tools_civilization COMMAND rerevved_tools_civilization_tests)
 
 add_executable(rerevved_tools_gr2_tests tests/gr2_tests.cpp)
 target_include_directories(rerevved_tools_gr2_tests PRIVATE src)

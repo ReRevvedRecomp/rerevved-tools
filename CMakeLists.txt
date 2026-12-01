@@ -67,6 +67,7 @@ target_include_directories(rerevved_tools_stb_image_write SYSTEM PUBLIC ${stb_SO
 add_library(rerevved_tools_core STATIC
     src/core/asset_manifest.cpp
     src/core/asset_pack_writer.cpp
+    src/core/civilization_package.cpp
     src/core/dds_document.cpp
     src/core/fpk_table.cpp
     src/core/dds_metadata.cpp
@@ -99,7 +100,15 @@ add_library(rerevved_tools_core STATIC
 )
 target_include_directories(rerevved_tools_core PUBLIC api)
 target_include_directories(rerevved_tools_core SYSTEM PRIVATE ${dr_libs_SOURCE_DIR} ${stb_SOURCE_DIR})
-target_link_libraries(rerevved_tools_core PRIVATE rerevved_tools_dr_mp3 rerevved_tools_stb_dxt rerevved_tools_stb_image)
+target_include_directories(rerevved_tools_core SYSTEM PRIVATE ${tomlplusplus_SOURCE_DIR}/include)
+target_link_libraries(rerevved_tools_core PRIVATE rerevved_tools_dr_mp3 rerevved_tools_stb_dxt rerevved_tools_stb_image rerevved_tools_stb_image_write)
+
+# The civilization limits table is compiled in as text.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS res/civilization_limits.toml)
+file(READ res/civilization_limits.toml REREVVED_TOOLS_CIVILIZATION_LIMITS)
+configure_file(src/core/civilization_limits.inc.in
+    "${CMAKE_CURRENT_BINARY_DIR}/generated/civilization_limits.inc" @ONLY)
+target_include_directories(rerevved_tools_core PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 
 add_executable(rerevved-tools
     src/app/application.cpp
@@ -192,6 +201,15 @@ add_executable(rerevved-map-suite ${REREVVED_TOOLS_MAP_SUITE_SOURCES} src/app/ma
 target_include_directories(rerevved-map-suite PRIVATE src/app)
 target_link_libraries(rerevved-map-suite PRIVATE rerevved_tools_core)
 rerevved_tools_enable_warnings(rerevved-map-suite)
+
+set(REREVVED_TOOLS_CONTENT_SOURCES
+    src/cli/civilization_commands.cpp
+    src/cli/content_commands.cpp
+)
+add_executable(rerevved-content ${REREVVED_TOOLS_CONTENT_SOURCES} src/cli/content_main.cpp)
+target_include_directories(rerevved-content PRIVATE src)
+target_link_libraries(rerevved-content PRIVATE rerevved_tools_core rerevved_tools_stb_image_write)
+rerevved_tools_enable_warnings(rerevved-content)
 
 if(BUILD_TESTING)
     include(tests/rerevved_tools_tests.cmake)

@@ -35,4 +35,12 @@ FetchContent_Declare(
     URL https://registry.npmjs.org/lucide-static/-/lucide-static-0.460.0.tgz
     URL_HASH SHA256=24ec818481591e6795c48cd5d8466d1632c02050aa317801c207f91de9747ae4
 )
-FetchContent_MakeAvailable(glfw imgui dr_libs stb inter lucide)
+# Header only. Its own CMake project is not used, so SOURCE_SUBDIR names a
+# folder without one.
+FetchContent_Declare(
+    tomlplusplus
+    GIT_REPOSITORY https://github.com/marzer/tomlplusplus.git
+    GIT_TAG 30172438cee64926dc41fdd9c11fb3ba5b2ba9de
+    SOURCE_SUBDIR include
+)
+FetchContent_MakeAvailable(glfw imgui dr_libs stb inter lucide tomlplusplus)

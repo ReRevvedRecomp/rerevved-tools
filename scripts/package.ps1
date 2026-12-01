@@ -17,7 +17,7 @@ try {
     if ((Test-Path $stage) -or (Test-Path $archive)) { throw "$name already exists in $OutputDir." }
 
     New-Item -ItemType Directory -Path $stage | Out-Null
-    Copy-Item (Join-Path $BuildDir 'rerevved-tools.exe'), 'LICENSE', 'README.md' $stage
+    Copy-Item (Join-Path $BuildDir 'rerevved-tools.exe'), (Join-Path $BuildDir 'rerevved-content.exe'), 'LICENSE', 'README.md' $stage
     Copy-Item 'licenses' (Join-Path $stage 'licenses') -Recurse
     Compress-Archive -Path "$stage/*" -DestinationPath $archive
     Write-Host "package: $archive"
