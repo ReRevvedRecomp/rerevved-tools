@@ -58,7 +58,7 @@ limits. A file extension alone does not mean Tools can read the file.
 
 ## Support
 
-Ask for help and report problems on [Discord](https://discord.gg/j6VttvdnMD).
+Report bugs and request features in [GitHub issues](https://github.com/ReRevvedRecomp/rerevved-tools/issues/new/choose), and ask for help on [Discord](https://discord.gg/j6VttvdnMD).
 
 ## Acknowledgements
 
