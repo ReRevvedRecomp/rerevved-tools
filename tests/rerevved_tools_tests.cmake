@@ -3,6 +3,12 @@ target_link_libraries(rerevved_tools_asset_pack_tests PRIVATE rerevved_tools_cor
 rerevved_tools_enable_warnings(rerevved_tools_asset_pack_tests)
 add_test(NAME rerevved_tools_asset_pack COMMAND rerevved_tools_asset_pack_tests)
 
+add_executable(rerevved_tools_gr2_tests tests/gr2_tests.cpp)
+target_include_directories(rerevved_tools_gr2_tests PRIVATE src)
+target_link_libraries(rerevved_tools_gr2_tests PRIVATE rerevved_tools_core)
+rerevved_tools_enable_warnings(rerevved_tools_gr2_tests)
+add_test(NAME rerevved_tools_gr2 COMMAND rerevved_tools_gr2_tests)
+
 add_executable(rerevved_tools_creator_tests
     src/app/map/creator_workspace.cpp
     tests/creator_tests.cpp

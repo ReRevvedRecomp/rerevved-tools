@@ -77,12 +77,17 @@ add_library(rerevved_tools_core STATIC
     src/core/fpk_index.cpp
     src/core/fpk_writer.cpp
     src/core/gfx_document.cpp
+    src/core/gr2_document.cpp
+    src/core/gr2_image.cpp
+    src/core/gr2_pose.cpp
+    src/core/gr2_writer.cpp
     src/core/heights_dds.cpp
     src/core/map_bundle_writer.cpp
     src/core/map_document.cpp
     src/core/mp3_document.cpp
     src/core/nif_document.cpp
     src/core/nif_model.cpp
+    src/core/oodle1.cpp
     src/core/scenario_document.cpp
     src/core/terrain_dds.cpp
     src/core/terrain_generator.cpp
