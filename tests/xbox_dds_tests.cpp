@@ -1,15 +1,9 @@
 #include "xbox_dds.h"
 
-#include "dds_writer.h"
-
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cstdint>
-#include <fstream>
-#include <functional>
 #include <iostream>
-#include <string>
 #include <string_view>
 
 namespace
@@ -449,96 +443,16 @@ void testErrorsAndImport()
     expectPreviewError(ParseDdsDocument(malformed), DdsPreviewError::UnsupportedFormat, "DXT2 remains unsupported");
     expectPreviewError(ParseDdsDocument(valid, static_cast<Layout>(-1)), DdsPreviewError::UnsupportedFormat, "unknown layout is refused");
 
-    const auto logo     = MainMenuLogoTextureContract();
-    const auto dxt      = *EncodeXboxDds(levels(logo.width, logo.height, 1), { Format::Dxt1 });
-    const auto imported = ImportTexture(dxt, TextureSourceKind::Dds);
-    expect(imported && !imported->rgba8.empty(), "DXT source imports preview pixels");
-    if (imported)
-    {
-        const auto issues = ValidateTexture(*imported, logo);
-        expect(std::ranges::any_of(issues, [](const auto& issue)
-                                   {
-                                       return issue.kind == TextureValidationIssueKind::Encoding;
-                                   }),
-               "DXT still fails logo encoding validation");
-        const auto refused = EncodeTextureDds(*imported, logo);
-        expect(!refused && refused.error() == DdsWriteError::ContractMismatch, "legacy writer still refuses DXT source");
-    }
-    for (const auto error : { Error::NoLevels, Error::LevelDimensionMismatch, Error::LayoutRequiresPowerOfTwo, Error::UnsupportedFormat, Error::PackedMipTailUnsupported, Error::SizeOverflow, Error::DestinationExists, Error::OpenFailed, Error::WriteFailed, Error::FinalizationFailed, Error::ReadBackFailed })
+    for (const auto error : { Error::NoLevels, Error::LevelDimensionMismatch, Error::LayoutRequiresPowerOfTwo, Error::UnsupportedFormat, Error::PackedMipTailUnsupported, Error::SizeOverflow })
     {
         expect(!XboxDdsWriteErrorMessage(error).empty(), "every writer error has a diagnostic");
     }
 }
 
-void testFileWriting(const std::filesystem::path& scratch)
-{
-    const auto      root = scratch / ("rerevved-tools-xbox-dds-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-    std::error_code error;
-    const auto      created = std::filesystem::create_directory(root, error);
-    expect(created && !error, "create fresh DDS test directory");
-    if (!created || error)
-    {
-        return;
-    }
-    const auto destination = root / "texture.dds";
-    const auto occupied    = root / "texture.dds.tmp-0";
-    {
-        std::ofstream output(occupied, std::ios::binary | std::ios::noreplace);
-        output << "caller sentinel";
-        expect(static_cast<bool>(output), "occupy first temporary sibling");
-    }
-    const auto        source = levels(128, 64, 2);
-    const XboxDdsSpec spec{ Format::Dxt5, Layout::XboxTiledBigEndian };
-    expect(WriteXboxDds(source, spec, destination).has_value(), "publish verified multi-mip tiled DXT5");
-    const auto parsed = LoadDdsDocument(destination, spec.payloadLayout);
-    expect(parsed && parsed->mipLevels.size() == 2 && parsed->mipLevels[1].rgba8 == DecodeBlocks(*EncodeBlocks(source[1], spec.format), 64, 32, spec.format)->rgba8, "disk parser verifies every mip");
-    const auto existing = root / "existing.dds";
-    {
-        std::ofstream output(existing, std::ios::binary | std::ios::noreplace);
-        output << "keep";
-    }
-    expectError(WriteXboxDds(source, spec, existing), Error::DestinationExists, "existing file refused");
-    {
-        std::ifstream     input(existing, std::ios::binary);
-        const std::string sentinel{ std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>() };
-        expect(sentinel == "keep", "existing bytes preserved");
-    }
-    {
-        std::ifstream     input(occupied, std::ios::binary);
-        const std::string sentinel{ std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>() };
-        expect(sentinel == "caller sentinel", "occupied temporary is preserved");
-    }
-    expectError(WriteXboxDds(source, spec, root / "missing" / "texture.dds"), Error::OpenFailed, "missing parent fails open");
-    expectError(WriteXboxDds({}, spec, root / "invalid.dds"), Error::NoLevels, "file writer validates before creating output");
-    const auto proof       = root / "proof.dds";
-    const auto failedProof = detail::WriteXboxDdsWithPublisher(source, {}, proof, [](std::span<const std::byte> bytes, const std::filesystem::path& destination, const std::function<bool(std::span<const std::byte>)>& verify)
-                                                               {
-                                                                   return detail::PublishDds(bytes, destination, [&](std::span<const std::byte> readBack)
-                                                                                             {
-                                                                                                 std::vector<std::byte> corrupted(readBack.begin(), readBack.end());
-                                                                                                 corrupted[corrupted.size() - 4] ^= std::byte{ 1 };
-                                                                                                 return verify(corrupted);
-                                                                                             });
-                                                               });
-    expectError(failedProof, Error::ReadBackFailed, "Xbox writer maps a mismatched parser proof to ReadBackFailed");
-    expect(!std::filesystem::exists(proof), "failed Xbox parser proof prevents publication");
-    std::size_t entries = 0;
-    for ([[maybe_unused]] const auto& entry : std::filesystem::directory_iterator(root))
-    {
-        ++entries;
-    }
-    expect(entries == 3, "only destination and caller-owned sentinels remain");
-    std::filesystem::remove(destination, error);
-    std::filesystem::remove(existing, error);
-    std::filesystem::remove(occupied, error);
-    expect(std::filesystem::remove(root, error) && !error, "remove exact owned test files and empty directory");
-}
-
 } // namespace
 
-int main(int argc, char** argv)
+int main()
 {
-    const auto scratch = argc == 3 && std::string_view(argv[1]) == "--scratch-root" ? std::filesystem::path(argv[2]) : std::filesystem::temp_directory_path();
     testHeadersAndLegacy();
     testLegacyMipTolerance();
     testPixelLimit();
@@ -547,7 +461,6 @@ int main(int argc, char** argv)
     testHandTiledTexel();
     testMipGenerator();
     testErrorsAndImport();
-    testFileWriting(scratch);
     if (failures != 0)
     {
         std::cerr << failures << " Xbox DDS test(s) failed.\n";

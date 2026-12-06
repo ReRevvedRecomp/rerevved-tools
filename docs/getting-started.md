@@ -22,10 +22,7 @@ For Linux Debug:
 ./out/build/linux-amd64-debug/rerevved-tools
 ```
 
-Use the matching build directory for a different preset. For a check without
-retail files, create the
-[synthetic fixtures](testing.md#generate-workspace-fixtures) and open
-`valid.dds`.
+Use the matching build directory for a different preset.
 
 ## Draft a map
 

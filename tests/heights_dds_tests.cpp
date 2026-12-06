@@ -2,12 +2,8 @@
 
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cstdint>
-#include <filesystem>
-#include <fstream>
 #include <iostream>
-#include <iterator>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -98,42 +94,12 @@ void testRejections()
     }
 }
 
-void testFileWriting(const std::filesystem::path& scratch)
-{
-    const auto      root = scratch / ("rerevved-tools-heights-dds-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-    std::error_code error;
-    const auto      created = std::filesystem::create_directory(root, error);
-    expect(created && !error, "create fresh heights test directory");
-    if (!created || error)
-    {
-        return;
-    }
-    const auto samples     = ramp();
-    const auto destination = root / "MapA_Heights.dds";
-    expect(WriteHeightsDds(samples, destination).has_value(), "publish verified heights file");
-    {
-        std::ifstream          input(destination, std::ios::binary);
-        std::vector<std::byte> bytes(kHeightsDdsByteCount + 1);
-        input.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-        bytes.resize(static_cast<std::size_t>(input.gcount()));
-        expect(bytes == *EncodeHeightsDds(samples), "published bytes equal the encoder output");
-    }
-    expect(std::distance(std::filesystem::directory_iterator(root), std::filesystem::directory_iterator()) == 1, "publication leaves only the destination");
-    expectError(WriteHeightsDds(samples, destination), Error::DestinationExists, "existing heights file is not replaced");
-    expectError(WriteHeightsDds(samples, root / "missing" / "MapA_Heights.dds"), Error::OpenFailed, "missing parent fails open");
-    expectError(WriteHeightsDds({}, root / "invalid.dds"), Error::SampleCountMismatch, "validation precedes output");
-    expect(!std::filesystem::exists(root / "invalid.dds"), "rejected input leaves no file");
-    expect(std::filesystem::remove(destination, error) && std::filesystem::remove(root, error), "remove exactly the synthetic heights file and directory");
-}
-
 } // namespace
 
-int main(int argc, char** argv)
+int main()
 {
-    const auto scratch = argc == 3 && std::string_view(argv[1]) == "--scratch-root" ? std::filesystem::path(argv[2]) : std::filesystem::temp_directory_path();
     testEncoding();
     testRejections();
-    testFileWriting(scratch);
     if (failures != 0)
     {
         std::cerr << failures << " heights DDS test(s) failed.\n";

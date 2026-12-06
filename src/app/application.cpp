@@ -154,7 +154,6 @@ Application::~Application()
 void Application::selectPage(Page target)
 {
     page = target;
-    creator.SetInspectionVisible(filesShown());
     transitionFailure.reset();
 }
 
@@ -172,7 +171,6 @@ void Application::showFiles()
 void Application::selectWorkshopTab(WorkshopTab tab)
 {
     workshopTab = tab;
-    creator.SetInspectionVisible(filesShown());
 }
 
 bool Application::OpenPath(const std::filesystem::path& path, OpenOrigin origin)
@@ -696,7 +694,7 @@ bool Application::SetSmokeTestState(unsigned int frame)
             return !creator.Map().started;
         case 2:
             showFiles();
-            return creator.InspectionVisible();
+            return filesShown();
         case 4:
         {
             selectPage(Page::Map);
@@ -801,7 +799,6 @@ void Application::Draw()
         CancelMapEditorStroke(creator, mapEditor);
     }
     inspection.Draw(filesShown());
-    creator.SetInspection(inspection.Selection());
     drawAboutPopup();
     // Sync before taking the saved snapshot so opening a map does not mark it as unsaved.
     SyncPackWithScenario(exportPanel, creator.Map());
@@ -1409,7 +1406,7 @@ void Application::drawMapPage()
             drawGridView();
             break;
         default:
-            DrawExportPanel(creator, exportPanel, scenarioEditor, inspection.Workspace(), mapEditor.model.Document(), fileDialogs);
+            DrawExportPanel(creator, exportPanel, scenarioEditor, mapEditor.model.Document(), fileDialogs);
             if (std::exchange(exportPanel.folderPicked, false))
             {
                 repickForSaveFolder();

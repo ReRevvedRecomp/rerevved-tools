@@ -3,7 +3,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
-#include <filesystem>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -21,11 +20,6 @@ enum class HeightsDdsError
     SampleCountMismatch,
     LengthMismatch,
     HeaderMismatch,
-    DestinationExists,
-    OpenFailed,
-    WriteFailed,
-    FinalizationFailed,
-    ReadBackFailed,
 };
 
 [[nodiscard]] std::string_view HeightsDdsErrorMessage(HeightsDdsError error);
@@ -37,8 +31,5 @@ EncodeHeightsDds(std::span<const std::uint16_t> samples);
 // Accepts only the exact retail header and payload length.
 [[nodiscard]] std::expected<std::vector<std::uint16_t>, HeightsDdsError>
 ParseHeightsDds(std::span<const std::byte> bytes);
-
-[[nodiscard]] std::expected<void, HeightsDdsError>
-WriteHeightsDds(std::span<const std::uint16_t> samples, const std::filesystem::path& destination);
 
 } // namespace rerevved::tools

@@ -55,10 +55,7 @@ enum class OpenOrigin
     Sources,
     Archive,
     Presentation,
-    Creator,
 };
-
-[[nodiscard]] std::string_view OpenOriginName(OpenOrigin origin);
 
 enum class OpenOutcomeKind
 {
@@ -67,11 +64,7 @@ enum class OpenOutcomeKind
     InspectionOpened,
     SupportedOpened,
     PreviewUnavailable,
-    ExportPublished,
-    ExportFailed,
 };
-
-[[nodiscard]] std::string_view OpenOutcomeName(OpenOutcomeKind outcome);
 
 struct AssetDocument
 {
@@ -135,16 +128,9 @@ public:
         return activity;
     }
 
-    // Total outcomes ever recorded. Unlike Activity().size(), it keeps growing past the cap.
-    [[nodiscard]] std::uint64_t ActivityRecorded() const noexcept
-    {
-        return activityRecorded;
-    }
-
     void RecordActivity(OpenOutcome outcome)
     {
         constexpr std::size_t kMaximumActivity = 256;
-        ++activityRecorded;
         activity.push_back(std::move(outcome));
         if (activity.size() > kMaximumActivity)
         {
@@ -152,32 +138,11 @@ public:
         }
     }
 
-    void RecordCreatorActivity(OpenOutcomeKind kind, std::filesystem::path source, std::string label, std::string error = {})
-    {
-        OpenOutcome outcome;
-        outcome.origin       = OpenOrigin::Creator;
-        outcome.kind         = kind;
-        outcome.source       = std::move(source);
-        outcome.status.label = std::move(label);
-        outcome.status.error = std::move(error);
-        switch (kind)
-        {
-            case OpenOutcomeKind::ExportFailed:
-                outcome.status.stage = DocumentStage::CapabilityUnavailable;
-                break;
-            default:
-                outcome.status.stage = DocumentStage::Ready;
-                break;
-        }
-        RecordActivity(std::move(outcome));
-    }
-
 private:
     std::vector<AssetDocument> documents;
     std::optional<std::size_t> activeIndex;
     std::vector<OpenOutcome>   activity;
-    std::uint64_t              activityRecorded = 0;
-    std::uint64_t              nextId           = 1;
+    std::uint64_t              nextId = 1;
 };
 
 } // namespace rerevved::tools

@@ -11,7 +11,6 @@
 #include "inspect/document_workspace.h"
 #include "inspect/inspection_format.h"
 #include "inspect/inspector_navigation.h"
-#include "inspect/nif_inspector.h"
 #include "inspect/nif_inspector_format.h"
 #include "inspect/nif_preview.h"
 #include "map_document.h"
@@ -57,19 +56,6 @@ void expect(bool condition, std::string_view message)
     }
     std::cerr << "FAIL: " << message << '\n';
     ++failures;
-}
-
-void testCreatorActivityKinds()
-{
-    using namespace rerevved::tools;
-    DocumentWorkspace workspace;
-    workspace.RecordCreatorActivity(OpenOutcomeKind::ExportPublished, "published-pack", "Exported");
-    const auto& published = workspace.Activity().back();
-    expect(published.origin == OpenOrigin::Creator && OpenOriginName(published.origin) == "Creator", "export Activity identifies its creator origin");
-    expect(published.status.stage == DocumentStage::Ready && published.status.error.empty(), "a published export is Ready");
-    expect(OpenOutcomeName(OpenOutcomeKind::ExportPublished) != OpenOutcomeName(OpenOutcomeKind::ExportFailed), "export outcomes have distinct Activity labels");
-    workspace.RecordCreatorActivity(OpenOutcomeKind::ExportFailed, "pack", "Export stopped", "exact export diagnostic");
-    expect(workspace.Activity().back().status.stage != DocumentStage::Ready && workspace.Activity().back().status.error == "exact export diagnostic", "a failed export retains its diagnostic and never reports Ready");
 }
 
 void testFileKinds()
@@ -237,24 +223,6 @@ void testInspectorNavigation()
                SelectInspectorIndex(embedded, 1, labels.size()) &&
                direct.selectedOriginalIndex == embedded.selectedOriginalIndex,
            "direct and embedded retained inventories share presentation identity semantics");
-    direct.filter[0]       = 'x';
-    direct.filter[1]       = '\0';
-    direct.navigationError = "stale";
-    ResetInspectorNavigationState(direct);
-    expect(!direct.selectedOriginalIndex && direct.filter[0] == '\0' &&
-               direct.navigationError.empty() && embedded.selectedOriginalIndex == 1,
-           "navigation state resets independently for each owning document");
-
-    NifInspectorState directNif;
-    NifInspectorState embeddedNif;
-    directNif.currentSection                         = NifInspectorSection::SourceTextures;
-    directNif.sourceTextures.selectedOriginalIndex   = 2;
-    embeddedNif.sourceTextures.selectedOriginalIndex = 1;
-    ResetNifInspectorState(directNif);
-    expect(directNif.currentSection == NifInspectorSection::BlockTypes &&
-               !directNif.sourceTextures.selectedOriginalIndex &&
-               embeddedNif.sourceTextures.selectedOriginalIndex == 1,
-           "direct and embedded NIF section state resets independently");
 }
 
 void testRetainedAssetInspectorPresentation()
@@ -408,109 +376,6 @@ void testArchiveNavigation()
                boundaryState, kMaximumArchiveNavigationEntries, firstUnlistedEntry) &&
                boundaryState.selectedEntry == 4,
            "entry beyond the signed ImGui list limit is rejected without changing selection");
-}
-
-void testExtractionModalLayout()
-{
-    using rerevved::tools::CalculateExtractionModalLayout;
-
-    const auto wide = CalculateExtractionModalLayout(1280.0F, 8.0F, 8.0F);
-    expect(wide.contentWidth == 600.0F && wide.buttonWidth == 120.0F &&
-               !wide.stackButtons,
-           "wide extraction modal uses preferred content and button widths");
-
-    const auto exactPair = CalculateExtractionModalLayout(264.0F, 8.0F, 8.0F);
-    expect(exactPair.contentWidth == 248.0F && exactPair.buttonWidth == 120.0F &&
-               !exactPair.stackButtons,
-           "extraction buttons remain paired when both preferred widths fit");
-
-    const auto narrow = CalculateExtractionModalLayout(263.0F, 8.0F, 8.0F);
-    expect(narrow.contentWidth == 247.0F && narrow.buttonWidth == 120.0F &&
-               narrow.stackButtons,
-           "extraction buttons stack before their preferred widths would shrink");
-
-    const auto small = CalculateExtractionModalLayout(96.0F, 8.0F, 8.0F);
-    expect(small.contentWidth == 80.0F && small.buttonWidth == 80.0F &&
-               small.stackButtons,
-           "small extraction modal keeps stacked buttons within the work area");
-
-    const auto minimal = CalculateExtractionModalLayout(8.0F, 8.0F, 8.0F);
-    expect(minimal.contentWidth == 1.0F && minimal.buttonWidth == 1.0F &&
-               minimal.stackButtons,
-           "minimal extraction modal retains reachable positive-width controls");
-}
-
-void testArchiveActionRowLayout()
-{
-    using rerevved::tools::CalculateArchiveActionRowLayout;
-    using rerevved::tools::CalculateArchiveLabeledControlWidth;
-
-    const auto wideEntry =
-        CalculateArchiveActionRowLayout(500.0F, 140.0F, 80.0F, 90.0F, 8.0F, 4.0F);
-    expect(wideEntry.firstWidth == 140.0F && wideEntry.secondWidth == 90.0F &&
-               wideEntry.sameLine,
-           "wide archive entry row retains preferred input and natural action widths");
-
-    const auto exactEntry =
-        CalculateArchiveActionRowLayout(322.0F, 140.0F, 80.0F, 90.0F, 8.0F, 4.0F);
-    expect(exactEntry.firstWidth == 140.0F && exactEntry.secondWidth == 90.0F &&
-               exactEntry.sameLine,
-           "exact-fit archive entry row remains on one line");
-
-    const auto narrowEntry =
-        CalculateArchiveActionRowLayout(321.0F, 140.0F, 80.0F, 90.0F, 8.0F, 4.0F);
-    expect(narrowEntry.firstWidth == 140.0F && narrowEntry.secondWidth == 90.0F &&
-               !narrowEntry.sameLine,
-           "archive entry action stacks just below the preferred fit");
-
-    const auto minimalEntry =
-        CalculateArchiveActionRowLayout(0.0F, 140.0F, 80.0F, 90.0F, 8.0F, 4.0F);
-    expect(minimalEntry.firstWidth == 1.0F && minimalEntry.secondWidth == 1.0F &&
-               !minimalEntry.sameLine,
-           "minimal archive entry row retains positive-width controls");
-
-    const auto exactNavigation =
-        CalculateArchiveActionRowLayout(128.0F, 70.0F, 0.0F, 50.0F, 8.0F, 0.0F);
-    const auto narrowNavigation =
-        CalculateArchiveActionRowLayout(127.0F, 70.0F, 0.0F, 50.0F, 8.0F, 0.0F);
-    expect(exactNavigation.sameLine && !narrowNavigation.sameLine,
-           "previous and next retain exact-fit pairing and stack before clipping");
-
-    expect(CalculateArchiveLabeledControlWidth(304.0F, 220.0F, 80.0F, 4.0F) ==
-                   220.0F &&
-               CalculateArchiveLabeledControlWidth(303.0F, 220.0F, 80.0F, 4.0F) ==
-                   219.0F &&
-               CalculateArchiveLabeledControlWidth(0.0F, 220.0F, 80.0F, 4.0F) == 1.0F,
-           "archive format selector prefers 220 pixels and stays positive when narrow");
-
-    const auto exactActions =
-        CalculateArchiveActionRowLayout(328.0F, 180.0F, 0.0F, 140.0F, 8.0F, 0.0F);
-    const auto narrowActions =
-        CalculateArchiveActionRowLayout(327.0F, 180.0F, 0.0F, 140.0F, 8.0F, 0.0F);
-    const auto minimalActions =
-        CalculateArchiveActionRowLayout(0.0F, 180.0F, 0.0F, 140.0F, 8.0F, 0.0F);
-    expect(exactActions.sameLine && !narrowActions.sameLine &&
-               minimalActions.firstWidth == 1.0F &&
-               minimalActions.secondWidth == 1.0F && !minimalActions.sameLine,
-           "open and extract actions pair exactly, stack when narrow, and remain reachable");
-}
-
-void testArchiveMetadataLayout()
-{
-    using rerevved::tools::CalculateArchiveLabeledControlWidth;
-
-    expect(CalculateArchiveLabeledControlWidth(500.0F, 112.0F, 0.0F, 0.0F) ==
-               112.0F,
-           "wide archive metadata action retains its natural width");
-    expect(CalculateArchiveLabeledControlWidth(112.0F, 112.0F, 0.0F, 0.0F) ==
-               112.0F,
-           "exact-fit archive metadata action retains its natural width");
-    expect(CalculateArchiveLabeledControlWidth(111.0F, 112.0F, 0.0F, 0.0F) ==
-               111.0F,
-           "narrow archive metadata action is bounded to available width");
-    expect(CalculateArchiveLabeledControlWidth(0.0F, 112.0F, 0.0F, 0.0F) == 1.0F &&
-               CalculateArchiveLabeledControlWidth(-20.0F, 112.0F, 0.0F, 0.0F) == 1.0F,
-           "non-positive archive metadata widths retain a positive action");
 }
 
 void testFpkEntryRangeFormatting()
@@ -1821,6 +1686,19 @@ void testDdsDocument()
                std::get<DdsPreviewError>(maskResult.error()) ==
                    DdsPreviewError::UnsupportedFormat,
            "unsupported DDS channel masks are rejected");
+    for (const auto& [offset, value, message] : std::array{
+             std::tuple{ 92U, 0x0000FF00U, std::string_view{ "overlapping RGB channel masks are rejected" } },
+             std::tuple{ 92U, 0x00F0000FU, std::string_view{ "noncontiguous eight-bit channel masks are rejected" } },
+             std::tuple{ 104U, 0U, std::string_view{ "a declared alpha channel without an alpha mask is rejected" } } })
+    {
+        auto badMasks = bgra;
+        writeU32Le(badMasks, offset, value);
+        const auto badResult = ParseDdsDocument(badMasks);
+        expect(!badResult &&
+                   std::get<DdsPreviewError>(badResult.error()) ==
+                       DdsPreviewError::UnsupportedFormat,
+               message);
+    }
 
     auto ambiguousFlags = bgra;
     writeU32Le(ambiguousFlags, 80, 0x00020041U);
@@ -3692,9 +3570,8 @@ void testNifModelAssembly()
         const auto& mesh = model->meshes[0];
         expect(mesh.rootIndex == 0 &&
                    mesh.nodePath == std::vector<std::size_t>{ 0 } &&
-                   mesh.triShapeIndex == 0 && mesh.triShapeDataIndex == 0 &&
-                   mesh.materialPropertyBlocks == std::vector<std::uint32_t>{ 3 },
-               "assembled mesh resolves its root, node path, shape, data, and material");
+                   mesh.triShapeIndex == 0 && mesh.triShapeDataIndex == 0,
+               "assembled mesh resolves its root, node path, shape, and data");
         const auto& geometry = parsed->triShapeData[mesh.triShapeDataIndex];
         expect(geometry.vertexPositions.size() == 3 && geometry.normalVectors.size() == 3 &&
                    geometry.triangles ==
@@ -3811,15 +3688,6 @@ void testNifModelAssembly()
     const auto nullChildModel   = AssembleNifModel(nullChild);
     expect(nullChildModel && nullChildModel->meshes.size() == 1,
            "null scene child references are ignored");
-
-    auto materialOrder = *parsed;
-    materialOrder.blocks.push_back(NifBlock{ .typeIndex = 3 });
-    materialOrder.triShapes[0].object.properties = { 4, UINT32_MAX, 3 };
-    const auto materialOrderModel                = AssembleNifModel(materialOrder);
-    expect(materialOrderModel &&
-               materialOrderModel->meshes[0].materialPropertyBlocks ==
-                   std::vector<std::uint32_t>{ 4, 3 },
-           "direct material properties preserve source order while nulls are ignored");
 
     auto selfCycle              = *parsed;
     selfCycle.nodes[0].children = { 0 };
@@ -5799,106 +5667,15 @@ void testDocumentWorkspace()
     std::filesystem::remove_all(root, ignored);
 }
 
-void writeWorkspaceFixtures(const std::filesystem::path& root)
-{
-    if (!root.is_absolute() || std::filesystem::exists(root))
-    {
-        std::cerr << "fixture directory must be absolute and absent\n";
-        ++failures;
-        return;
-    }
-    const auto validDds      = makeWorkspaceValidDds();
-    auto       malformedDds  = makeDds(false);
-    malformedDds[0]          = std::byte{ 0 };
-    const auto truncatedDds  = makePreviewDds(1,
-                                              1,
-                                              0x00FF0000U,
-                                              0x0000FF00U,
-                                              0x000000FFU,
-                                              0xFF000000U,
-                                              {});
-    const auto validNif      = makeSyntheticModelNif().bytes;
-    const auto navigationNif = makeSyntheticSourceNavigationNif();
-    const auto navigationGfx = makeNavigationGfx();
-    auto       malformedNif  = validNif;
-    malformedNif.resize(8);
-    std::vector<std::byte>       validMap(rerevved::tools::kMapEnvelopeSize, std::byte{ 0 });
-    const auto                   mp3Span = std::as_bytes(std::span(rerevved::tools::test::kSyntheticMp3.data(),
-                                                                   rerevved::tools::test::kSyntheticMp3.size()));
-    const std::vector<std::byte> validMp3(mp3Span.begin(), mp3Span.end());
-    auto                         malformedFpk = makeFpk();
-    malformedFpk.resize(13);
-    const std::vector<std::byte> malformedGfx;
-    const std::vector<std::byte> malformedMp3{ std::byte{ 'n' }, std::byte{ 'o' }, std::byte{ 't' } };
-    const std::vector<std::byte> malformedMap{ std::byte{ 0 } };
-    const std::array             fpkPayloads{
-        validDds,
-        makeGfx(),
-        validMp3,
-        validMap,
-        validNif,
-        makeDds(true),
-        truncatedDds,
-        malformedDds,
-        malformedGfx,
-        malformedMp3,
-        malformedMap,
-        malformedNif,
-    };
-    const auto fpk = makeFpkWithPayloads(fpkPayloads);
-    writeWorkspaceFixture(root / "valid.dds", validDds);
-    writeWorkspaceFixture(root / "malformed.dds", malformedDds);
-    writeWorkspaceFixture(root / "dx10.dds", makeDds(true));
-    writeWorkspaceFixture(root / "truncated-pixels.dds", truncatedDds);
-    writeWorkspaceFixture(root / "valid.gfx", makeGfx());
-    writeWorkspaceFixture(root / "multi-record-navigation.gfx", navigationGfx);
-    writeWorkspaceFixture(root / "malformed.gfx", malformedGfx);
-    writeWorkspaceFixture(root / "valid.mp3", validMp3);
-    writeWorkspaceFixture(root / "malformed.mp3", malformedMp3);
-    writeWorkspaceFixture(root / "valid.map", validMap);
-    writeWorkspaceFixture(root / "malformed.map", malformedMap);
-    writeWorkspaceFixture(root / "valid.nif", validNif);
-    writeWorkspaceFixture(root / "multi-record-source-textures.nif", navigationNif);
-    writeWorkspaceFixture(root / "multi-record.nif", makeSyntheticMaterialNif().bytes);
-    writeWorkspaceFixture(root / "texture-properties.nif", makeSyntheticTextureNif().bytes);
-    writeWorkspaceFixture(root / "malformed.nif", malformedNif);
-    auto assemblyFixture = makeSyntheticModelNif();
-    writeU32Be(assemblyFixture.bytes, assemblyFixture.rootReferenceOffset, UINT32_MAX);
-    writeWorkspaceFixture(root / "assembly-failure.nif", assemblyFixture.bytes);
-    writeWorkspaceFixture(root / "presentation-failure.nif",
-                          makeWorkspacePresentationFailureNif());
-    writeWorkspaceFixture(root / "unsupported.bik", {});
-    writeWorkspaceFixture(root / "unknown.bin", {});
-    writeWorkspaceFixture(root / "malformed.fpk", malformedFpk);
-    writeWorkspaceFixture(root / "multi-entry.fpk", fpk);
-    const std::array navigationPayloads{ navigationNif, navigationGfx };
-    writeWorkspaceFixture(root / "multi-record-navigation.fpk", makeFpkWithPayloads(navigationPayloads));
-    const std::array materialPayloads{ makeSyntheticMaterialNif().bytes, makeGfx() };
-    writeWorkspaceFixture(root / "multi-record.fpk", makeFpkWithPayloads(materialPayloads));
-    const std::array texturePayloads{ makeSyntheticTextureNif().bytes };
-    writeWorkspaceFixture(root / "texture-properties.fpk", makeFpkWithPayloads(texturePayloads));
-    writeWorkspaceFixture(root / "left" / "same.dds", validDds);
-    writeWorkspaceFixture(root / "right" / "same.dds", validDds);
-}
-
 } // namespace
 
-int main(int argc, char** argv)
+int main()
 {
-    if (argc == 3 && std::string_view(argv[1]) == "--write-workspace-fixtures")
-    {
-        writeWorkspaceFixtures(std::filesystem::path(argv[2]));
-        return failures == 0 ? 0 : 1;
-    }
     testFileKinds();
-    testCreatorActivityKinds();
     testDocumentErrorMessages();
     testInspectorNavigation();
     testRetainedAssetInspectorPresentation();
     testArchiveNavigation();
-    testExtractionModalLayout();
-    testArchiveActionRowLayout();
-    testArchiveMetadataLayout();
     testFpkEntryRangeFormatting();
     testInspection();
     testDdsMetadata();

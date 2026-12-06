@@ -31,12 +31,11 @@ struct NifModelTransform
 
 struct NifModelMesh
 {
-    std::size_t                rootIndex = 0;
-    std::vector<std::size_t>   nodePath;
-    std::size_t                triShapeIndex     = 0;
-    std::size_t                triShapeDataIndex = 0;
-    std::vector<std::uint32_t> materialPropertyBlocks;
-    NifModelTransform          worldTransform;
+    std::size_t              rootIndex = 0;
+    std::vector<std::size_t> nodePath;
+    std::size_t              triShapeIndex     = 0;
+    std::size_t              triShapeDataIndex = 0;
+    NifModelTransform        worldTransform;
 };
 
 struct NifModel

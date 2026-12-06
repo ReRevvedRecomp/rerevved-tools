@@ -58,15 +58,6 @@ struct CreatorTransitionFailure
 
 using CreatorTransition = std::expected<void, CreatorTransitionFailure>;
 
-struct InspectionSelection
-{
-    std::uint64_t              documentId = 0;
-    std::optional<std::size_t> entryIndex;
-    std::uint64_t              openAttempt = 0;
-
-    [[nodiscard]] friend bool operator==(const InspectionSelection&, const InspectionSelection&) = default;
-};
-
 enum class MapArtifact : std::size_t
 {
     Map,
@@ -129,17 +120,12 @@ struct CreatorDiscardRequest
     std::uint64_t revision = 0;
 };
 
-// Session state owns immutable import results. Inspection retains identity only.
+// Session state owns immutable import results.
 class CreatorWorkspace
 {
 public:
     [[nodiscard]] const MapDraft&  Map() const noexcept;
     [[nodiscard]] CreatorPaneState MapReadinessState() const noexcept;
-
-    [[nodiscard]] bool                                      InspectionVisible() const noexcept;
-    void                                                    SetInspectionVisible(bool visible) noexcept;
-    [[nodiscard]] const std::optional<InspectionSelection>& Inspection() const noexcept;
-    void                                                    SetInspection(std::optional<InspectionSelection> selection) noexcept;
 
     [[nodiscard]] CreatorTransition SelectMapStep(MapStep step);
 
@@ -159,8 +145,6 @@ public:
 
 private:
     MapDraft                             map;
-    bool                                 inspectionVisible = false;
-    std::optional<InspectionSelection>   inspection;
     std::optional<CreatorDiscardRequest> discard;
 };
 

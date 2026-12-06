@@ -1,5 +1,4 @@
 #include "map/export_panel.h"
-#include "inspect/document_workspace.h"
 #include "map/map_edit_model.h"
 #include "map/map_wizard.h"
 #include "map/scenario_editor.h"
@@ -226,7 +225,7 @@ void SyncPackWithScenario(ExportPanelState& state, const MapDraft& draft)
     }
 }
 
-void DrawExportPanel(CreatorWorkspace& workspace, ExportPanelState& state, ScenarioEditorState& scenario, DocumentWorkspace& activity, const MapDocument* map, bool fileDialogs)
+void DrawExportPanel(CreatorWorkspace& workspace, ExportPanelState& state, ScenarioEditorState& scenario, const MapDocument* map, bool fileDialogs)
 {
     const auto& draft = workspace.Map();
     SyncPackWithScenario(state, draft);
@@ -240,7 +239,6 @@ void DrawExportPanel(CreatorWorkspace& workspace, ExportPanelState& state, Scena
     if (std::exchange(state.requestExport, false) && state.canExport)
     {
         auto receipt = ExportMapPack(draft, *map, settings, state.outputParent, state.protectedPaths);
-        activity.RecordCreatorActivity(receipt.published ? OpenOutcomeKind::ExportPublished : OpenOutcomeKind::ExportFailed, receipt.packDirectory, FormatMapPackReceipt(receipt), receipt.published ? std::string{} : receipt.diagnostic);
         ui::PushToast(receipt.published ? ui::Tone::Ok : ui::Tone::Error, receipt.published ? "Exported " + settings.id + "." : "The map pack was not exported.");
         state.receipt = std::move(receipt);
     }

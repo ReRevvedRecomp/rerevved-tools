@@ -4,17 +4,11 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
-#include <filesystem>
-#include <fstream>
 #include <iostream>
-#include <iterator>
 #include <limits>
-#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <vector>
 
 namespace
@@ -145,12 +139,6 @@ void testXboxDefaultsAndAppend()
     expect(none && none->entries.empty(), "root without records appends nothing");
     const auto ordered = ParseScenarioDocument(bytes("<S><EntryInfo><ID>9</ID></EntryInfo><EntryInfo><ID>-1</ID><bMultiplayer>1</bMultiplayer></EntryInfo><EntryInfo><ID>3</ID></EntryInfo></S>"));
     expect(ordered && ordered->entries.size() == 3 && ordered->entries[0].id == 9 && ordered->entries[1].id == -1 && ordered->entries[2].id == 3, "records retain append order including signed default ID");
-    if (ordered)
-    {
-        expect(ScenarioEnumerationCount(*ordered, false) == 13, "ordinary enumeration includes ten built-ins");
-        expect(ScenarioEnumerationCount(*ordered, true) == 1, "multiplayer enumeration filters the appended records");
-    }
-    expect(ScenarioEnumerationCount(ScenarioDocument{}, false) == 10 && ScenarioEnumerationCount(ScenarioDocument{}, true) == 0, "empty enumeration counts differ by filter");
 }
 
 void testAllSignedVariators()
@@ -190,7 +178,7 @@ void testAllSignedVariators()
     expect(duplicates && duplicates->entries[0].id == 5 && duplicates->entries[0].title[0] == "First" && duplicates->entries[0].variators[12] == -3, "first scalar/locale/specs and last repeated VARIATOR match parser order");
 }
 
-void testLocalesAndMapHandoff()
+void testLocales()
 {
     const ScenarioLiterals values{ "English", "French", "Italian", "German", "Spanish" };
     expect(SelectScenarioLiteral(values, 14) == "French" && SelectScenarioLiteral(values, 18) == "German" && SelectScenarioLiteral(values, 24) == "Italian" && SelectScenarioLiteral(values, 37) == "Spanish", "literal locale ID mapping is exact");
@@ -199,15 +187,6 @@ void testLocalesAndMapHandoff()
     expect(SelectScenarioLiteral(englishOnly, 14).empty(), "non-English locale does not fall back");
     const auto parsed = ParseScenarioDocument(bytes("<S><EntryInfo><TITLE><ENG>Literal title</ENG></TITLE><DESCRIPTION><ESP>Literal description</ESP></DESCRIPTION></EntryInfo></S>"));
     expect(parsed && parsed->entries[0].title[0] == "Literal title" && parsed->entries[0].title[1].empty() && parsed->entries[0].description[4] == "Literal description", "missing locale children remain empty");
-    const auto                       files = ScenarioMapFiles(canonicalDocument().entries[0]);
-    const std::array<std::string, 4> expected{ "A.map", "MapA_Heights.dds", "MapA_MountainHill_Blends.dds", "MapA_Lightmap.dds" };
-    expect(files && *files && **files == expected, "named map uses all four exact derived basenames");
-    const auto none = ScenarioMapFiles(ScenarioEntry{});
-    expect(none && !*none, "NONE suppresses named map handoff");
-    ScenarioEntry lowercase;
-    lowercase.map         = "a";
-    const auto lowerFiles = ScenarioMapFiles(lowercase);
-    expect(lowerFiles && *lowerFiles && (**lowerFiles)[0] == "a.map", "MAP case is preserved without normalization");
 }
 
 void testMapNameCollisions()
@@ -395,80 +374,17 @@ void testMalformedAndBoundedReader()
     }
 }
 
-void testFileWriter(const std::filesystem::path& scratch)
-{
-    const auto      document    = canonicalDocument();
-    const auto      destination = scratch / "scenario-round-trip.xml";
-    const auto      sibling     = scratch / "scenario-round-trip.xml.tmp-0";
-    std::error_code error;
-    {
-        std::ofstream sentinel(sibling, std::ios::binary | std::ios::noreplace);
-        expect(sentinel.is_open(), "create caller-owned temporary-name sentinel");
-        sentinel << "caller sentinel";
-    }
-    const auto written = WriteScenarioXml(document, destination);
-    expect(written.has_value(), "writer verifies and publishes a fresh destination");
-    {
-        std::ifstream     input(destination, std::ios::binary);
-        const std::string content{ std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>() };
-        expect(content == kCanonicalXml, "published bytes match the pinned XML");
-    }
-    const auto refused = WriteScenarioXml(ScenarioDocument{}, destination);
-    expect(!refused && refused.error().code == ScenarioError::DestinationExists, "writer refuses to replace a destination");
-    {
-        std::ifstream     input(destination, std::ios::binary);
-        const std::string content{ std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>() };
-        expect(content == kCanonicalXml, "destination-exists failure preserves original bytes");
-    }
-    {
-        std::ifstream     input(sibling, std::ios::binary);
-        const std::string content{ std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>() };
-        expect(content == "caller sentinel", "exclusive temp allocation preserves pre-existing sibling bytes");
-    }
-    expect(!std::filesystem::exists(scratch / "scenario-round-trip.xml.tmp-1"), "writer removes its exact temporary sibling");
-    const auto invalid = WriteScenarioXml(ScenarioDocument{ { ScenarioEntry{}, ScenarioEntry{} } }, scratch / "invalid.xml");
-    expect(!invalid && invalid.error().code == ScenarioError::DuplicateId && !std::filesystem::exists(scratch / "invalid.xml"), "invalid models create no destination");
-    const auto missingParent = WriteScenarioXml(document, scratch / "missing-parent" / "scenario.xml");
-    expect(!missingParent && missingParent.error().code == ScenarioError::OpenFailed, "missing parent reports temporary-open failure");
-    const auto directory = WriteScenarioXml(document, scratch);
-    expect(!directory && directory.error().code == ScenarioError::DestinationExists, "existing directory is also refused");
-    std::filesystem::remove(destination, error);
-    std::filesystem::remove(sibling, error);
-}
-
 } // namespace
 
-int main(int argc, char** argv)
+int main()
 {
     testCanonicalRoundTrip();
     testXboxDefaultsAndAppend();
     testAllSignedVariators();
-    testLocalesAndMapHandoff();
+    testLocales();
     testMapNameCollisions();
     testValidationReportsAllIssues();
     testUnknownAndExcludedInputs();
     testMalformedAndBoundedReader();
-#ifdef _WIN32
-    char*       scratchEnvironment     = nullptr;
-    std::size_t scratchEnvironmentSize = 0;
-    _dupenv_s(&scratchEnvironment, &scratchEnvironmentSize, "REREVVED_TOOLS_TEST_SCRATCH");
-    const std::unique_ptr<char, decltype(&std::free)> scratchEnvironmentOwner(scratchEnvironment, &std::free);
-#else
-    const char* scratchEnvironment = std::getenv("REREVVED_TOOLS_TEST_SCRATCH");
-#endif
-    const auto      scratch       = argc > 1 ? std::filesystem::path(argv[1]) : scratchEnvironment ? std::filesystem::path(scratchEnvironment)
-                                                                                                   : std::filesystem::current_path();
-    const auto      testDirectory = scratch / "scenario-tests";
-    std::error_code error;
-    if (std::filesystem::create_directory(testDirectory, error))
-    {
-        testFileWriter(testDirectory);
-        std::filesystem::remove(testDirectory, error);
-        expect(!error, "file tests remove their empty directory");
-    }
-    else
-    {
-        expect(false, "file tests require a fresh scenario-tests directory under the supplied scratch parent");
-    }
     return failures == 0 ? 0 : 1;
 }

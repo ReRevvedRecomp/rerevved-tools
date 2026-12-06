@@ -71,7 +71,6 @@ add_library(rerevved_tools_core STATIC
     src/core/dds_document.cpp
     src/core/fpk_table.cpp
     src/core/dds_metadata.cpp
-    src/core/dds_writer.cpp
     src/core/file_inspection.cpp
     src/core/file_kind.cpp
     src/core/fpk_document.cpp
@@ -85,13 +84,13 @@ add_library(rerevved_tools_core STATIC
     src/core/gr2_writer.cpp
     src/core/heights_dds.cpp
     src/core/leader_library.cpp
-    src/core/map_bundle_writer.cpp
     src/core/map_document.cpp
     src/core/mp3_document.cpp
     src/core/nif_document.cpp
     src/core/nif_model.cpp
     src/core/oodle1.cpp
     src/core/scenario_document.cpp
+    src/core/sha256.cpp
     src/core/terrain_dds.cpp
     src/core/terrain_generator.cpp
     src/core/texture_import.cpp

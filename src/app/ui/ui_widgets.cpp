@@ -246,11 +246,6 @@ bool GhostButton(const char* icon, const char* label, bool enabled)
     return button(icon, label, IM_COL32(0, 0, 0, 0), color::Raised, color::Hover, color::Muted, enabled, {}, 0.0F, kButtonHeight);
 }
 
-bool DangerButton(const char* icon, const char* label)
-{
-    return button(icon, label, IM_COL32(229, 83, 75, 36), IM_COL32(229, 83, 75, 70), IM_COL32(229, 83, 75, 100), IM_COL32(255, 160, 154, 255), true, {}, 0.0F, kButtonHeight);
-}
-
 bool IconButton(const char* id, const char* icon, std::string_view tooltip, bool active, bool enabled)
 {
     ImGui::PushID(id);
@@ -271,19 +266,6 @@ bool IconButton(const char* id, const char* icon, std::string_view tooltip, bool
     }
     ImGui::PopID();
     return clicked && enabled;
-}
-
-void SameLineIfFits(const char* icon, const char* label)
-{
-    const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
-    ImGui::SameLine();
-    PushFont(FontRole::Strong);
-    const float width = ImGui::CalcTextSize(iconLabel(icon, label).c_str()).x + 28.0F;
-    PopFont();
-    if (ImGui::GetCursorScreenPos().x + width > right)
-    {
-        ImGui::NewLine();
-    }
 }
 
 void Chip(Tone tone, std::string_view label, std::string_view tooltip, const char* icon)

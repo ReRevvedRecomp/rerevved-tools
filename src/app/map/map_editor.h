@@ -43,7 +43,6 @@ struct MapEditorState
     int                                                             startTab      = 0;
     bool                                                            requestCreate = false;
     bool                                                            canCreate     = false;
-    std::string                                                     createBlocker;
     std::string                                                     createProblem;
     std::array<char, 96>                                            mapName{};
     StartingLand                                                    land       = StartingLand::Pangaea;

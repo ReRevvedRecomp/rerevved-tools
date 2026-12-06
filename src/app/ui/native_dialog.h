@@ -35,6 +35,4 @@ using NativeDialogResult = std::expected<std::optional<std::filesystem::path>, N
 [[nodiscard]] std::filesystem::path PathFromUtf8(std::string_view text);
 [[nodiscard]] std::string           PathToUtf8(const std::filesystem::path& path);
 
-bool RevealInFileManager(const std::filesystem::path& path);
-
 } // namespace rerevved::tools

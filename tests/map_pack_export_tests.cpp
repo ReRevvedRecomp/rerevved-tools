@@ -1,9 +1,10 @@
 #include "map/map_pack_export.h"
 
 #include "asset_pack_writer.h"
+#include "fpk_table.h"
 #include "heights_dds.h"
 #include "map/scenario_form.h"
-#include "map_bundle_writer.h"
+#include "sha256.h"
 #include "terrain_dds.h"
 
 #include <algorithm>
@@ -107,6 +108,19 @@ MapPackSettings readySettings()
     settings.name = "Synthetic Pack";
     settings.slot = 6;
     return settings;
+}
+
+std::string sha256Of(std::string_view text)
+{
+    return CalculateMapBundleSha256(std::as_bytes(std::span(text.data(), text.size())));
+}
+
+void testSha256()
+{
+    expect(CalculateMapBundleSha256({}) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "SHA-256 empty-input known answer");
+    expect(sha256Of("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "SHA-256 abc known answer");
+    expect(sha256Of("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq") == "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1", "SHA-256 56-byte known answer requires a second padding block");
+    expect(sha256Of(std::string(64, 'a')) == "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb", "SHA-256 complete-block known answer");
 }
 
 void testBlockers()
@@ -246,14 +260,26 @@ void testAssembly()
     {
         return;
     }
-    const std::vector<std::string> names{ "DLCScenarioData6.xml", "Q.map", "MapQ_Heights.dds", "MapQ_MountainHill_Blends.dds", "MapQ_Lightmap.dds" };
-    expect(assembly->entryNames == names && assembly->mapName == "Q", "entry names are in archive order");
+    expect(assembly->mapName == "Q", "the pack names its MAP");
     expect(assembly->sha256 == CalculateMapBundleSha256(assembly->archive), "sha256 matches the archive");
 
     auto bad           = settings;
     bad.id             = "";
     const auto refused = AssembleMapPack(draft, map, bad);
     expect(!refused && refused.error() == "Pack ID: enter one.", "blocked settings return the first blocker");
+}
+
+std::vector<std::string> archiveEntryNames(const std::filesystem::path& archive)
+{
+    std::vector<std::string> names;
+    if (const auto table = ReadFpkTable(archive))
+    {
+        for (const auto& entry : *table)
+        {
+            names.push_back(entry.name);
+        }
+    }
+    return names;
 }
 
 std::vector<char> readAll(const std::filesystem::path& path)
@@ -282,6 +308,8 @@ void testExport()
         expect(std::filesystem::is_regular_file(pack / "asset-pack.toml"), "manifest exists");
         const auto bytes = readAll(pack / "assets" / "map-pack" / "dlc.fpk");
         expect(bytes.size() == assembly->archive.size() && std::equal(bytes.begin(), bytes.end(), reinterpret_cast<const char*>(assembly->archive.data())), "dlc.fpk equals the assembly");
+        const std::vector<std::string> names{ "DLCScenarioData6.xml", "Q.map", "MapQ_Heights.dds", "MapQ_MountainHill_Blends.dds", "MapQ_Lightmap.dds" };
+        expect(archiveEntryNames(pack / "assets" / "map-pack" / "dlc.fpk") == names, "entry names are in archive order");
         expect(ValidateAssetPack(pack).empty(), "written pack validates without warnings");
         const auto manifest = readAll(pack / "asset-pack.toml");
         expect(std::string(manifest.begin(), manifest.end()).ends_with("\n[map_pack]\nslot = 6\n\n[[map_pack.scenarios]]\nid = 100\nname = \"Synthetic\"\n"),
@@ -353,23 +381,24 @@ void testMultiMapPack()
     const std::array<MapPackMap, 2> maps{ MapPackMap{ &first, &map }, MapPackMap{ &second, &map } };
     const auto                      settings = readySettings();
 
-    const auto                     assembly = AssembleMapPack(maps, settings);
-    const std::vector<std::string> names{ "DLCScenarioData6.xml",
-                                          "rr_first.map",
-                                          "Maprr_first_Heights.dds",
-                                          "Maprr_first_MountainHill_Blends.dds",
-                                          "Maprr_first_Lightmap.dds",
-                                          "rr_second.map",
-                                          "Maprr_second_Heights.dds",
-                                          "Maprr_second_MountainHill_Blends.dds",
-                                          "Maprr_second_Lightmap.dds" };
-    expect(assembly && assembly->entryNames == names && assembly->mapName == "rr_first, rr_second", "two maps share one archive and one scenario file");
+    const auto assembly = AssembleMapPack(maps, settings);
+    expect(assembly && assembly->mapName == "rr_first, rr_second", "two maps share one archive and one scenario file");
 
     const auto receipt = ExportMapPack(maps, settings, root);
     expect(receipt.published, "multi-map export publishes: " + receipt.diagnostic);
     if (receipt.published)
     {
-        const auto pack = root / settings.id;
+        const auto                     pack = root / settings.id;
+        const std::vector<std::string> names{ "DLCScenarioData6.xml",
+                                              "rr_first.map",
+                                              "Maprr_first_Heights.dds",
+                                              "Maprr_first_MountainHill_Blends.dds",
+                                              "Maprr_first_Lightmap.dds",
+                                              "rr_second.map",
+                                              "Maprr_second_Heights.dds",
+                                              "Maprr_second_MountainHill_Blends.dds",
+                                              "Maprr_second_Lightmap.dds" };
+        expect(archiveEntryNames(pack / "assets" / "map-pack" / "dlc.fpk") == names, "two maps share one archive and one scenario file, in order");
         expect(ValidateAssetPack(pack).empty(), "multi-map pack validates");
         const auto manifest = ReadAssetPackManifest(pack);
         expect(manifest && manifest->mapPack && manifest->mapPack->scenarios.size() == 2 && manifest->mapPack->scenarios[1].id == 102 &&
@@ -394,6 +423,7 @@ void testMultiMapPack()
 
 int main()
 {
+    testSha256();
     testBlockers();
     testAssembly();
     testExport();

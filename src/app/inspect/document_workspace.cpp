@@ -301,50 +301,6 @@ std::string_view DocumentStageName(DocumentStage stage)
     return "Unknown";
 }
 
-std::string_view OpenOriginName(OpenOrigin origin)
-{
-    switch (origin)
-    {
-        case OpenOrigin::TypedPath:
-            return "Typed path";
-        case OpenOrigin::Drop:
-            return "Drop";
-        case OpenOrigin::CommandLine:
-            return "Command line";
-        case OpenOrigin::Sources:
-            return "Sources";
-        case OpenOrigin::Archive:
-            return "Archive";
-        case OpenOrigin::Presentation:
-            return "Presentation";
-        case OpenOrigin::Creator:
-            return "Creator";
-    }
-    return "Unknown";
-}
-
-std::string_view OpenOutcomeName(OpenOutcomeKind outcome)
-{
-    switch (outcome)
-    {
-        case OpenOutcomeKind::IoRejected:
-            return "I/O rejected";
-        case OpenOutcomeKind::ExistingSelected:
-            return "Existing document selected";
-        case OpenOutcomeKind::InspectionOpened:
-            return "Inspection opened";
-        case OpenOutcomeKind::SupportedOpened:
-            return "Supported document opened";
-        case OpenOutcomeKind::PreviewUnavailable:
-            return "Preview unavailable";
-        case OpenOutcomeKind::ExportPublished:
-            return "Map pack exported";
-        case OpenOutcomeKind::ExportFailed:
-            return "Map pack export failed";
-    }
-    return "Unknown";
-}
-
 std::string SourceLabel(const AssetDocument& document)
 {
     const auto& sourcePath = document.sourcePath.empty() ? document.inspection.path

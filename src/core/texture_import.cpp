@@ -1,7 +1,5 @@
 #include "texture_import.h"
 
-#include "dds_document.h"
-
 #include <array>
 #include <cstdlib>
 #include <cstring>
@@ -48,6 +46,12 @@ std::uint32_t crc32(std::span<const std::byte> bytes)
     }
     return ~crc;
 }
+
+struct PngSourceLayout
+{
+    std::uint8_t colorType = 0;
+    std::uint8_t bitDepth  = 0;
+};
 
 struct PngHeader
 {
@@ -389,7 +393,6 @@ std::expected<Rgba8Image, TextureImportError> importPng(std::span<const std::byt
         .width           = header->width,
         .height          = header->height,
         .hasAlphaChannel = header->hasAlphaChannel,
-        .sourceLayout    = header->layout,
         .rgba8           = std::vector<std::byte>(static_cast<std::size_t>(pixelCount) * 4),
     };
     std::memcpy(image.rgba8.data(), pixels.get(), image.rgba8.size());
@@ -397,18 +400,6 @@ std::expected<Rgba8Image, TextureImportError> importPng(std::span<const std::byt
 }
 
 } // namespace
-
-TextureKeyContract MainMenuLogoTextureContract()
-{
-    return {
-        .key                  = "file-data/GFX_MainMenu_logo.dds",
-        .width                = 1024,
-        .height               = 256,
-        .encoding             = TextureEncoding::LegacyA8R8G8B8,
-        .mipLevelCount        = 1,
-        .requiresAlphaChannel = true,
-    };
-}
 
 std::string_view TextureImportErrorMessage(TextureImportError error)
 {
@@ -430,110 +421,19 @@ std::string_view TextureImportErrorMessage(TextureImportError error)
             return "PNG input exceeds the limit of 67,108,864 pixels (64 Mpx).";
         case TextureImportError::AllocationFailed:
             return "There is not enough memory to import the texture.";
-        case TextureImportError::InvalidSourceKind:
-            return "The texture source kind is invalid.";
     }
     return "The texture could not be imported.";
 }
 
-std::string_view TextureImportErrorMessage(const TextureImportFailure& error)
-{
-    if (const auto* importError = std::get_if<TextureImportError>(&error))
-    {
-        return TextureImportErrorMessage(*importError);
-    }
-    return DdsDocumentErrorMessage(std::get<DdsDocumentError>(error));
-}
-
-std::expected<Rgba8Image, TextureImportFailure>
-ImportTexture(std::span<const std::byte> bytes, TextureSourceKind sourceKind)
+std::expected<Rgba8Image, TextureImportError>
+ImportTexture(std::span<const std::byte> bytes, TextureSourceKind)
 try
 {
-    if (sourceKind == TextureSourceKind::Png)
-    {
-        return importPng(bytes);
-    }
-    if (sourceKind != TextureSourceKind::Dds)
-    {
-        return std::unexpected(TextureImportError::InvalidSourceKind);
-    }
-    const auto metadata = ParseDdsMetadata(bytes);
-    if (!metadata)
-    {
-        return std::unexpected(TextureImportFailure{ DdsDocumentError{ metadata.error() } });
-    }
-    Rgba8Image image{
-        .width           = metadata->width,
-        .height          = metadata->height,
-        .hasAlphaChannel = (metadata->pixelFormat.flags & 1U) != 0,
-        .sourceLayout    = DdsSourceLayout{ *metadata, std::nullopt },
-        .rgba8           = {},
-    };
-    auto document = ParseDdsDocument(bytes);
-    if (!document)
-    {
-        std::get<DdsSourceLayout>(image.sourceLayout).decodeError = document.error();
-        return image;
-    }
-    image.rgba8 = std::move(document->rgba8);
-    return image;
+    return importPng(bytes);
 }
 catch (const std::bad_alloc&)
 {
     return std::unexpected(TextureImportError::AllocationFailed);
-}
-
-std::vector<TextureValidationIssue>
-ValidateTexture(const Rgba8Image& image, const TextureKeyContract& contract)
-{
-    std::vector<TextureValidationIssue> issues;
-    if (image.width != contract.width)
-    {
-        issues.push_back({ TextureValidationIssueKind::Width, contract.width, image.width });
-    }
-    if (image.height != contract.height)
-    {
-        issues.push_back({ TextureValidationIssueKind::Height, contract.height, image.height });
-    }
-    std::uint32_t mipLevelCount = 1;
-    auto          encoding      = TextureEncoding::LegacyA8R8G8B8;
-    if (const auto* dds = std::get_if<DdsSourceLayout>(&image.sourceLayout))
-    {
-        const auto& metadata = dds->metadata;
-        mipLevelCount        = metadata.mipMapCount == 0 ? 1 : metadata.mipMapCount;
-        const auto& format   = metadata.pixelFormat;
-        if (metadata.dx10Header || (metadata.caps2 & 0x0020FE00U) != 0 ||
-            format.flags != 0x41U || format.fourCc != std::array<std::byte, 4>{} ||
-            format.rgbBitCount != 32 || format.redMask != 0x00FF0000U ||
-            format.greenMask != 0x0000FF00U || format.blueMask != 0x000000FFU ||
-            format.alphaMask != 0xFF000000U)
-        {
-            encoding = TextureEncoding::Unsupported;
-        }
-    }
-    if (mipLevelCount != contract.mipLevelCount)
-    {
-        issues.push_back({ TextureValidationIssueKind::MipLevelCount, contract.mipLevelCount, mipLevelCount });
-    }
-    if (encoding != contract.encoding)
-    {
-        issues.push_back({ TextureValidationIssueKind::Encoding,
-                           static_cast<std::uint64_t>(contract.encoding),
-                           static_cast<std::uint64_t>(encoding) });
-    }
-    if (contract.requiresAlphaChannel && !image.hasAlphaChannel)
-    {
-        issues.push_back({ TextureValidationIssueKind::MissingAlphaChannel, 1, 0 });
-    }
-    const auto pixelCount   = static_cast<std::uint64_t>(image.width) * image.height;
-    const auto expectedSize = pixelCount > std::numeric_limits<std::uint64_t>::max() / 4
-                                  ? std::numeric_limits<std::uint64_t>::max()
-                                  : pixelCount * 4;
-    if (image.rgba8.size() != expectedSize)
-    {
-        issues.push_back({ TextureValidationIssueKind::PixelDataSize, expectedSize, image.rgba8.size() });
-    }
-    return issues;
 }
 
 } // namespace rerevved::tools

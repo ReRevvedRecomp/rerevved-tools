@@ -365,7 +365,7 @@ package loads.
 ## FPK v6 archive writing
 
 `EncodeFpkArchive` accepts an owning `FpkArchive` of explicit names and opaque
-payload bytes. `WriteFpkArchive` writes it to a new destination. Empty archives
+payload bytes. Empty archives
 and empty payloads are allowed. Names contain 1 to `0x7FFFFFFC` bytes, each in
 `0x01` through `0x7F` except slash and backslash. This admits ASCII controls.
 Names are not filesystem paths. NUL and non-ASCII bytes are rejected. Names must
@@ -387,15 +387,6 @@ end, each payload size and offset, and total archive size must fit unsigned 32
 bit values. Vector capacity and stream length limits also apply. These are tool
 limits, not established practical guest allocation limits.
 
-File writing validates before creating an exclusive temporary sibling. It reads
-back the exact bytes, rejects trailing data, and uses the existing FPK index
-parser to verify entry counts, sizes, offsets, and payloads. It checks counted
-names separately because the parser skips them. Only verified output is
-published with a nonoverwriting hard link. The destination parent must exist and
-its volume must support hard links. Existing destinations and occupied temporary
-names are preserved. Cleanup attempts to remove only the temporary file created
-by the call.
-
 The
 [FPK authoring evidence](https://github.com/ReRevvedRecomp/rerevved-research/blob/99d0b9f52ed5fd83759c617ca59a7fee7ee99e10/manifests/fpk-v6-authoring-boundary.json)
 (RVA-F-0074, `grammar`, `nameLookup`, `payloadRules`, and `writerBoundary`)
@@ -403,59 +394,6 @@ supports this new archive subset. Imported archive mutation, donor repacking,
 and nonzero metadata authoring are outside this API. It produces intermediate
 offline artifacts and establishes no payload validity, runtime acceptance, or
 playability.
-
-## Map bundle transaction
-
-The UI free `WriteMapBundle` API takes an existing parent directory, a new
-bundle directory basename, ordered artifact names and bytes with read back
-verifiers, and a caller supplied tool version. It creates a unique sibling
-staging directory. Each artifact is written to a new file, closed, read back
-from disk, compared byte for byte, and passed to its verifier in caller order.
-The transaction writes `bundle-manifest.json` last and compares it byte for
-byte, then publishes the complete staging directory with one nonreplacing
-directory rename. Even an existing empty destination is rejected. Windows and
-Linux use their native nonreplacing rename operations. Other platforms fail
-publication without replacing a destination. This is a publication transaction,
-not a power loss durability guarantee.
-
-Artifact and bundle directory names are separator free ASCII filesystem
-basenames of 1 through 255 bytes. Windows reserved names, control bytes,
-`<>:"/\|?*`, and trailing dots or spaces are rejected. Artifact names must be
-unique after ASCII case folding on every platform. The manifest name is
-reserved. Paths are checked for symlinks and Windows reparse points before
-filesystem operations. Cleanup attempts to remove only the session's recorded
-files and its empty staging directory, without recursion. An unowned entry,
-reparse point, or filesystem error can prevent cleanup and produces a cleanup
-failure. Existing destination and sibling contents are preserved.
-
-The Tools owned manifest is UTF-8 JSON without a BOM, with LF line endings and
-one final newline. It uses this field order and indentation:
-
-```json
-{
-  "schemaVersion": 1,
-  "label": "intermediate - not playable",
-  "toolVersion": "0.2.0",
-  "artifacts": [
-    {"name": "example.bin", "size": 3, "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}
-  ]
-}
-```
-
-The example artifact contains the three ASCII bytes `abc`. Artifact records
-retain caller order. `size` counts bytes and `sha256` is a 64 character
-lowercase SHA-256 digest of those bytes. The manifest does not list itself. An
-empty list is serialized as `"artifacts": []` on one line. The version must be
-valid UTF-8. Quotes and backslashes are escaped, and control characters use
-lowercase `\u00xx` escapes. `EncodeMapBundleManifest` exposes these
-deterministic bytes independently. `MapBundleFileSession` supplies the create
-new, read, publish, and owned cleanup operations for application transaction
-seams. Callers of those individual operations own verification and manifest
-ordering.
-
-The manifest describes offline artifacts only. Publication does not establish
-scenario or DDS semantics, installation, activation, game delivery, runtime
-acceptance, or playability.
 
 ## DDS
 
@@ -507,13 +445,12 @@ The layout and minimum validation follow Microsoft's DDS documentation:
 - [DDS pixel-format reference](https://learn.microsoft.com/en-us/windows/win32/direct3ddds/dds-pixelformat)
 - [DX10 extension reference](https://learn.microsoft.com/en-us/windows/win32/direct3ddds/dds-header-dxt10)
 
-## Texture import and legacy DDS writing
+## Texture import
 
-The UI free core imports an explicit byte range as the caller selected PNG or
-DDS kind. PNG import accepts 8 bit truecolor and truecolor with alpha, and 1, 2,
+The UI free core imports an explicit byte range as PNG. PNG import accepts 8 bit truecolor and truecolor with alpha, and 1, 2,
 4, or 8 bit palette images expanded to RGBA8. Palette and truecolor transparency
 chunks retain source alpha availability. RGB input without alpha imports with
-opaque pixels and reports missing alpha during logo validation. 16 bit and
+opaque pixels. 16 bit and
 grayscale PNGs have distinct rejection reasons. Invalid chunk ranges, CRCs, zlib
 checksums, truncated data, unsupported color layouts, and trailing bytes are
 rejected. Encoded input and inflated PNG scanlines must each fit a signed 32 bit
@@ -521,40 +458,9 @@ decoder length. PNG dimensions are limited to 67,108,864 pixels (64 Mpx),
 checked from IHDR before decoding. Larger images return `PngPixelLimitExceeded`
 with the exact pixel limit in the message. Before allocating scanlines, import
 rejects an expected inflated size greater than
-`1032 * compressed IDAT bytes + 1024` as `InvalidPng`. Source color type and
-bit depth remain available in the imported image. Allocation failures at the PNG
-or DDS import boundary return `AllocationFailed` with an insufficient memory
+`1032 * compressed IDAT bytes + 1024` as `InvalidPng`. Allocation failures at the
+PNG import boundary return `AllocationFailed` with an insufficient memory
 message.
-
-DDS import reuses the metadata parser and document decoder described above. A
-parsed header retains dimensions, mip count, and format metadata even when
-decoding fails or multiple mip levels are declared. Decode failures retain the
-exact DDS parser error and no pixels. Header failures return the exact metadata
-parser error. Decodable inputs retain top level RGBA8 pixels. Validation returns
-every width, height, mip count, encoding, source alpha, and RGBA storage
-mismatch with its expected and actual value. A declared mip count of zero means
-one level. DDS source encoding must match the target's legacy A8R8G8B8 layout.
-Import and validation never resample, crop, or pad, and writing requires decoded
-pixels and a fully matching contract.
-
-The writer supports only `file-data/GFX_MainMenu_logo.dds`: 1024 by 256 pixels,
-an alpha channel, legacy uncompressed A8R8G8B8, and no mipmaps. Output is
-exactly 1,048,704 bytes: a 128 byte legacy DDS description followed by tightly
-packed BGRA pixels. It uses header size 124, zero depth and mip count, pixel
-format size 32, flags `0x41`, zero FourCC, 32 bits per pixel, and masks
-`0x00ff0000`, `0x0000ff00`, `0x000000ff`, and `0xff000000` for R, G, B, and
-A. Caps declare only a texture. Complex, mipmap, and secondary caps are absent.
-This matches the main menu logo validator in rerevved. It establishes no other
-runtime key.
-
-File writing creates a temporary sibling, reads it back and compares every
-encoded byte, then parses it through the DDS parser and compares every RGBA8
-byte with the imported image. Only a verified temporary file is published with a
-nonoverwriting hard link. Existing destinations are refused. Failures remove
-only the temporary file. A filesystem without hard link support reports
-`FinalizationFailed` with a message that the destination volume must support
-hard links. These core operations do not install, activate, or load an override
-in the game.
 
 PNG decoding uses
 [stb_image v2.30](https://github.com/nothings/stb/tree/013ac3beddff3dbffafd5177e7972067cd2b5083),
@@ -565,7 +471,7 @@ transparent texels uses a simple bounding box fit.
 
 ## Xbox DDS layouts and writing
 
-The UI free `EncodeXboxDds` and `WriteXboxDds` APIs accept explicit RGBA8 mip
+The UI free `EncodeXboxDds` API accepts explicit RGBA8 mip
 levels and an `XboxDdsSpec` naming A8R8G8B8, DXT1, DXT3, or DXT5 and a payload
 layout. Level zero comes first. Subsequent dimensions are the exact halving of
 the previous level with a minimum of one. The writer requires the exact pixel
@@ -611,23 +517,12 @@ and masks. Multiple levels add `DDSD_MIPMAPCOUNT` (`0x20000`), the level count,
 and `DDSCAPS_MIPMAP | DDSCAPS_COMPLEX` (`0x400008`) to `DDSCAPS_TEXTURE`
 (`0x1000`). A single level has zero mip count and neither added capability.
 
-File writing shares the legacy DDS writer's exclusive temporary sibling,
-complete byte read back, parser proof, and nonoverwriting hard link publication.
-Parser read back uses the selected layout and compares every level's dimensions
-and pixels: exact source RGBA8 for ARGB, and the codec's
-`DecodeBlocks(EncodeBlocks(level))` result for DXT. Failed proofs are not
-published. The destination parent must exist and its volume must support hard
-links. Publication failures retain typed diagnostics and attempt to remove only
-the owned temporary sibling.
-
 These APIs are role neutral. They establish no CivRev role's dimensions, format,
-mip policy, byte order, tiling, channel meaning, or runtime acceptance. The main
-menu logo import contract still requires legacy A8R8G8B8. DXT preview support
-does not satisfy its encoding requirement.
+mip policy, byte order, tiling, channel meaning, or runtime acceptance.
 
 ## Named map heights DDS
 
-`EncodeHeightsDds`, `ParseHeightsDds`, and `WriteHeightsDds` handle the
+`EncodeHeightsDds` and `ParseHeightsDds` handle the
 `Map%s_Heights.dds` role in one fixed layout: the layout shared by every shipped
 numbered map heights file (`Map%d_Heights.dds`). The input is exactly 512 x 512
 unsigned 16 bit samples, row major in file row order. Output is 524,416 bytes: a
@@ -641,11 +536,6 @@ zero G/B/A masks, caps `0x1000`, and zero for every other field. The parser
 accepts only those exact 128 header bytes and the exact total length, so the
 writer and parser fail closed for any other size, format, or mip declaration.
 
-File writing uses the shared exclusive temporary sibling, complete byte read
-back, and nonoverwriting hard link publication. The parser proof compares every
-read back sample with the input. `HeightsBundleWriter` adapts the same encoder
-and sample exact read back to a map bundle payload.
-
 This layout matches every shipped file. It is not a proved loader requirement.
 The title's sample byte order transfer, the mapping from samples to map tiles
 and world positions, the vertical scale, and runtime acceptance remain unproved.
@@ -653,7 +543,7 @@ A [map pack](#map-pack-output) carrying this layout loaded and played in game.
 
 ## Named map blends and lightmap DDS
 
-`EncodeTerrainDds`, `ParseTerrainDds`, and `WriteTerrainDds` handle the
+`EncodeTerrainDds` and `ParseTerrainDds` handle the
 `Map%s_MountainHill_Blends.dds` and `Map%s_Lightmap.dds` roles. Every shipped
 numbered map file of each role is one linear DXT1 level: blends are 2048 x 2048
 (2,097,280 bytes) and lightmaps 4096 x 4096 (8,388,736 bytes), each a 128 byte
@@ -669,8 +559,7 @@ accepts only the writer's exact 128 header bytes and the role's exact length.
 
 The encoder takes an RGBA image of the role's exact side, forces every alpha to
 255 so no block uses DXT1 punch through, and encodes with the shared role
-neutral DXT1 encoder. File writing uses the shared nonoverwriting publication.
-The parser proof compares the read back blocks with the encoded blocks.
+neutral DXT1 encoder.
 
 The Map page encodes the generated blends and lightmap this way (see
 [Generated named map terrain](#generated-named-map-terrain)). A
@@ -872,8 +761,7 @@ warning, and every terrain code with neither a Research nor an inferred name
 receives a missing name warning. `MapStartMarkerAdvice` separately reports a
 draft with fewer than five `0x20` markers, the count in every retail map set.
 Warnings neither block edits nor alter bytes, and their absence does not prove
-safe or successful authored map loading. `FormatMapTileBits` retains its raw bit
-breakdown.
+safe or successful authored map loading.
 
 The loader requests 1024 bytes without a returned count equality check and has
 no direct footer read or rejection in this owner. Conditional stack buffer
@@ -886,11 +774,10 @@ contain no retail bytes.
 
 ## Scenario XML writing
 
-`EncodeScenarioXml` accepts a `ScenarioDocument` of ordered entries.
-`WriteScenarioXml` writes it to a new destination. Each entry contains `MAP`
-(default `NONE`), boolean `bMultiplayer` (default false), signed 32 bit `ID`
-(default -1), `TITLE` and `DESCRIPTION` literals in ENG/FRA/ITA/DEU/ESP order,
-and 64 signed 16 bit variator slots. The 35 case exact names and defaults are
+`EncodeScenarioXml` accepts a `ScenarioDocument` of ordered entries. Each entry
+contains `MAP` (default `NONE`), boolean `bMultiplayer` (default false), signed
+32 bit `ID` (default -1), `TITLE` and `DESCRIPTION` literals in ENG/FRA/ITA/DEU/ESP
+order, and 64 signed 16 bit variator slots. The 35 case exact names and defaults are
 returned by `ScenarioVariators`. `DefaultScenarioVariators` initializes all
 slots. Unnamed slots must remain zero. Duplicate IDs, including repeated -1, are
 rejected. An empty document and one default entry are allowed. Signed storage
@@ -926,13 +813,7 @@ non-ASCII XML are rejected.
 
 Tool limits are 1 MiB XML, 4096 entries, and 4096 bytes per locale literal. The
 reader also limits depth to four, elements to 65,536, and attributes per element
-to two. These are independent of game limits. File writing validates before
-creating an exclusive temporary sibling, reads back and compares every byte,
-rejects trailing data, and parses and compares the entire model before
-publishing with a nonoverwriting hard link. The destination parent must exist
-and its volume must support hard links. Existing destinations and occupied
-temporary names are preserved. Cleanup attempts to remove only the temporary
-file created by the call.
+to two. These are independent of game limits.
 
 The
 [scenario schema evidence](https://github.com/ReRevvedRecomp/rerevved-research/blob/99d0b9f52ed5fd83759c617ca59a7fee7ee99e10/manifests/scenario-schema-boundary.json)

@@ -1,9 +1,7 @@
 #include "scenario_document.h"
 
 #include <algorithm>
-#include <atomic>
 #include <charconv>
-#include <fstream>
 #include <limits>
 #include <set>
 #include <system_error>
@@ -585,17 +583,6 @@ std::string encode(const ScenarioDocument& document)
     return xml;
 }
 
-struct TemporaryFile
-{
-    std::filesystem::path path;
-
-    ~TemporaryFile()
-    {
-        std::error_code error;
-        std::filesystem::remove(path, error);
-    }
-};
-
 } // namespace
 
 std::span<const ScenarioVariator> ScenarioVariators()
@@ -648,15 +635,6 @@ std::string_view ScenarioErrorMessage(ScenarioError error)
             return "The scenario XML is malformed or has mixed content.";
         case ScenarioError::UnsupportedXml:
             return "The scenario XML uses constructs outside the plain canonical subset.";
-        case ScenarioError::DestinationExists:
-            return "The scenario destination already exists.";
-        case ScenarioError::OpenFailed:
-            return "Could not create a temporary scenario file beside the destination.";
-        case ScenarioError::WriteFailed:
-            return "Could not write the complete scenario XML file.";
-        case ScenarioError::FinalizationFailed:
-            return "Could not finalize the new scenario file. The destination "
-                   "volume must support hard links.";
         case ScenarioError::ReadBackFailed:
             return "Strict scenario readback did not match the document and XML bytes exactly.";
     }
@@ -775,28 +753,6 @@ std::string_view SelectScenarioLiteral(const ScenarioLiterals& literals, std::in
     }
 }
 
-std::size_t ScenarioEnumerationCount(const ScenarioDocument& document, bool multiplayer)
-{
-    if (!multiplayer)
-    {
-        return 10 + document.entries.size();
-    }
-    return static_cast<std::size_t>(std::ranges::count(document.entries, true, &ScenarioEntry::multiplayer));
-}
-
-std::expected<std::optional<std::array<std::string, 4>>, ScenarioIssue> ScenarioMapFiles(const ScenarioEntry& entry)
-{
-    if (!isMap(entry.map))
-    {
-        return std::unexpected(issue(ScenarioError::MapNameUnproved, "MAP"));
-    }
-    if (entry.map == "NONE")
-    {
-        return std::optional<std::array<std::string, 4>>{};
-    }
-    return std::optional{ std::array<std::string, 4>{ entry.map + ".map", "Map" + entry.map + "_Heights.dds", "Map" + entry.map + "_MountainHill_Blends.dds", "Map" + entry.map + "_Lightmap.dds" } };
-}
-
 std::expected<ScenarioDocument, ScenarioIssue> ParseScenarioDocument(std::span<const std::byte> bytes)
 {
     if (bytes.size() > kScenarioMaximumXmlBytes)
@@ -862,88 +818,6 @@ std::expected<std::vector<std::byte>, ScenarioIssue> EncodeScenarioXml(const Sce
     const auto xml   = encode(document);
     const auto bytes = std::as_bytes(std::span(xml.data(), xml.size()));
     return std::vector<std::byte>(bytes.begin(), bytes.end());
-}
-
-std::expected<void, ScenarioIssue> WriteScenarioXml(const ScenarioDocument& document, const std::filesystem::path& destination)
-{
-    const auto bytes = EncodeScenarioXml(document);
-    if (!bytes)
-    {
-        return std::unexpected(bytes.error());
-    }
-    std::error_code error;
-    const auto      destinationStatus = std::filesystem::symlink_status(destination, error);
-    if (destinationStatus.type() != std::filesystem::file_type::not_found && !error)
-    {
-        return std::unexpected(issue(ScenarioError::DestinationExists));
-    }
-    if (error && error != std::errc::no_such_file_or_directory)
-    {
-        return std::unexpected(issue(ScenarioError::OpenFailed));
-    }
-    static std::atomic<std::uint64_t> sequence{ 0 };
-    std::ofstream                     output;
-    std::filesystem::path             temporary;
-    for (unsigned attempt = 0; attempt < 128; ++attempt)
-    {
-        temporary = destination;
-        temporary += ".tmp-" + std::to_string(sequence.fetch_add(1));
-        output.open(temporary, std::ios::binary | std::ios::noreplace);
-        if (output)
-        {
-            break;
-        }
-        error.clear();
-        const auto status = std::filesystem::symlink_status(temporary, error);
-        if (error || status.type() == std::filesystem::file_type::not_found)
-        {
-            return std::unexpected(issue(ScenarioError::OpenFailed));
-        }
-        output.clear();
-    }
-    if (!output.is_open())
-    {
-        return std::unexpected(issue(ScenarioError::OpenFailed));
-    }
-    const TemporaryFile cleanup{ temporary };
-    output.write(reinterpret_cast<const char*>(bytes->data()), static_cast<std::streamsize>(bytes->size()));
-    if (!output)
-    {
-        output.close();
-        return std::unexpected(issue(ScenarioError::WriteFailed));
-    }
-    output.close();
-    if (output.fail())
-    {
-        return std::unexpected(issue(ScenarioError::WriteFailed));
-    }
-    std::ifstream          input(temporary, std::ios::binary);
-    std::vector<std::byte> readBackBytes(bytes->size());
-    input.read(reinterpret_cast<char*>(readBackBytes.data()), static_cast<std::streamsize>(readBackBytes.size()));
-    if (!input || input.peek() != std::char_traits<char>::eof() || input.bad() || readBackBytes != *bytes)
-    {
-        return std::unexpected(issue(ScenarioError::ReadBackFailed));
-    }
-    const auto readBack = ParseScenarioDocument(readBackBytes);
-    if (!readBack || *readBack != document)
-    {
-        return std::unexpected(issue(ScenarioError::ReadBackFailed));
-    }
-    input.close();
-    // Hard link publication is atomic and refuses an existing destination.
-    error.clear();
-    std::filesystem::create_hard_link(temporary, destination, error);
-    if (error)
-    {
-        std::error_code statusError;
-        const auto      status = std::filesystem::symlink_status(destination, statusError);
-        if (!statusError && status.type() != std::filesystem::file_type::not_found)
-        {
-            return std::unexpected(issue(ScenarioError::DestinationExists));
-        }
-        return std::unexpected(issue(ScenarioError::FinalizationFailed));
-    }
-    return {};
 }
 
 } // namespace rerevved::tools

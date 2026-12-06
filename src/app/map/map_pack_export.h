@@ -35,10 +35,9 @@ struct MapPackSettings
 
 struct MapPackAssembly
 {
-    std::string              mapName;    // the MAP names, comma separated
-    std::vector<std::string> entryNames; // archive order
-    std::vector<std::byte>   archive;    // encoded, dlc.fpk verified by the parser
-    std::string              sha256;     // lowercase hex of archive
+    std::string            mapName; // the MAP names, comma separated
+    std::vector<std::byte> archive; // encoded, dlc.fpk verified by the parser
+    std::string            sha256;  // lowercase hex of archive
 };
 
 // In display order. Empty when ready.

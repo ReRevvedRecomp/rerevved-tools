@@ -50,26 +50,6 @@ CreatorPaneState CreatorWorkspace::MapReadinessState() const noexcept
     return map.readiness.ready == map.readiness.required ? CreatorPaneState::Success : CreatorPaneState::Partial;
 }
 
-bool CreatorWorkspace::InspectionVisible() const noexcept
-{
-    return inspectionVisible;
-}
-
-void CreatorWorkspace::SetInspectionVisible(bool visible) noexcept
-{
-    inspectionVisible = visible;
-}
-
-const std::optional<InspectionSelection>& CreatorWorkspace::Inspection() const noexcept
-{
-    return inspection;
-}
-
-void CreatorWorkspace::SetInspection(std::optional<InspectionSelection> selection) noexcept
-{
-    inspection = selection;
-}
-
 CreatorTransition CreatorWorkspace::SelectMapStep(MapStep step)
 {
     switch (step)

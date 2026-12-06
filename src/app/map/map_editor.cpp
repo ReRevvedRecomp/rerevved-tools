@@ -638,8 +638,6 @@ MapStartChoice DrawMapStart(CreatorWorkspace& workspace, MapEditorState& state, 
     }
     const auto& identity = state.identity;
     state.canCreate      = !name.empty() && problem.empty();
-    state.createBlocker  = name.empty() ? "Name the map first." : problem.empty() ? std::string()
-                                                                                  : "Change the name first.";
     state.createProblem  = problem;
     if (problem.empty() && !name.empty() && identity.mapName.empty())
     {

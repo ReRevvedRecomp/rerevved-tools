@@ -51,11 +51,6 @@ bool containsAsciiInsensitive(std::string_view text, std::string_view needle) no
 
 } // namespace
 
-void ResetInspectorNavigationState(InspectorNavigationState& state) noexcept
-{
-    state = {};
-}
-
 std::vector<std::size_t> FilterInspectorIndices(std::span<const std::string> labels,
                                                 std::string_view             filter)
 {

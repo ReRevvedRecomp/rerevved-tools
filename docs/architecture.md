@@ -27,12 +27,11 @@ Tools implements the format contracts in this repository.
 ### Core library
 
 `rerevved_tools_core` owns file classification, parsers, document models, model
-assembly, single entry extraction, texture import and validation, DDS encoding
-(legacy, Xbox layouts, and the named map heights, blends and lightmap roles),
-terrain generation from map tiles, asset pack writing and validation, map bundle
-writing, and scenario XML and FPK writer APIs. It depends on neither Dear ImGui
-nor GLFW/OpenGL. Writer availability in core does not imply that a creator pane
-calls it.
+assembly, single entry extraction, texture import, DDS encoding
+(Xbox layouts and the named map heights, blends and lightmap roles),
+terrain generation from map tiles, asset pack writing and validation, and
+scenario XML and FPK encoders. It depends on neither Dear ImGui nor
+GLFW/OpenGL.
 
 - Each parser consumes an explicit byte range and produces a format specific
   document or a typed failure.
@@ -87,14 +86,13 @@ navigation, layout, presentation formatting, and Preview interaction.
   Inter and Lucide fonts) give every page the same controls, and `native_dialog`
   wraps the Windows file and folder pickers with typed path fallbacks.
 - CreatorWorkspace is a GPU free state machine. It tracks map revisions, checks
-  navigation prerequisites, keeps results for the current revision, and maintains
-  a separate identity for inspection.
+  navigation prerequisites, and keeps results for the current revision.
 - MapEditModel owns separate immutable source and editable byte snapshots,
   stroke history and selection. Scenario form helpers validate and encode/read
   back XML in memory. Readiness combines validation results tied to the current
   map revision.
-  ExportPanel collects map pack settings, shows MapPackBlockers and records each
-  ExportMapPack receipt in Activity. map_pack_export assembles dlc.fpk from the
+  ExportPanel collects map pack settings and shows MapPackBlockers and the
+  latest ExportMapPack receipt. map_pack_export assembles dlc.fpk from the
   draft and writes it through the asset pack writer. The windowless
   `rerevved-map-suite` executable reuses these draft, image and export sources
   to write a suite of map packs from a plan file.

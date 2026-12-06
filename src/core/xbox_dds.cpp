@@ -1,7 +1,5 @@
 #include "xbox_dds.h"
 
-#include "dds_writer.h"
-
 #include <algorithm>
 #include <bit>
 #include <cstdint>
@@ -56,27 +54,6 @@ void writeU32Le(std::span<std::byte> bytes, std::size_t offset, std::uint32_t va
     }
 }
 
-Error publicationError(DdsWriteError error)
-{
-    switch (error)
-    {
-        case DdsWriteError::DestinationExists:
-            return Error::DestinationExists;
-        case DdsWriteError::OpenFailed:
-            return Error::OpenFailed;
-        case DdsWriteError::WriteFailed:
-            return Error::WriteFailed;
-        case DdsWriteError::FinalizationFailed:
-            return Error::FinalizationFailed;
-        case DdsWriteError::ReadBackFailed:
-            return Error::ReadBackFailed;
-        case DdsWriteError::UnsupportedContract:
-        case DdsWriteError::ContractMismatch:
-            return Error::UnsupportedFormat;
-    }
-    return Error::UnsupportedFormat;
-}
-
 } // namespace
 
 std::string_view XboxDdsWriteErrorMessage(XboxDdsWriteError error)
@@ -98,16 +75,6 @@ std::string_view XboxDdsWriteErrorMessage(XboxDdsWriteError error)
             return "The DDS layout exceeds the supported size range.";
         case Error::PixelLimitExceeded:
             return DdsDocumentErrorMessage(DdsPreviewError::PixelLimitExceeded);
-        case Error::DestinationExists:
-            return DdsWriteErrorMessage(DdsWriteError::DestinationExists);
-        case Error::OpenFailed:
-            return DdsWriteErrorMessage(DdsWriteError::OpenFailed);
-        case Error::WriteFailed:
-            return DdsWriteErrorMessage(DdsWriteError::WriteFailed);
-        case Error::FinalizationFailed:
-            return DdsWriteErrorMessage(DdsWriteError::FinalizationFailed);
-        case Error::ReadBackFailed:
-            return "DDS parser readback did not match every encoded mip level.";
     }
     return "The Xbox DDS file could not be written.";
 }
@@ -272,9 +239,8 @@ GenerateXboxMipLevels(const Rgba8Image& image, std::uint32_t count)
     {
         return std::unexpected(Error::LevelDimensionMismatch);
     }
-    // Generated pixels carry no source file contract or stale DDS mip metadata.
     std::vector<Rgba8Image> levels;
-    levels.push_back({ .width = image.width, .height = image.height, .hasAlphaChannel = image.hasAlphaChannel, .sourceLayout = {}, .rgba8 = image.rgba8 });
+    levels.push_back({ .width = image.width, .height = image.height, .hasAlphaChannel = image.hasAlphaChannel, .rgba8 = image.rgba8 });
     for (std::uint32_t mip = 1; mip < count; ++mip)
     {
         const auto& previous = levels.back();
@@ -306,65 +272,6 @@ GenerateXboxMipLevels(const Rgba8Image& image, std::uint32_t count)
         levels.push_back(std::move(next));
     }
     return levels;
-}
-
-std::expected<void, XboxDdsWriteError>
-WriteXboxDds(std::span<const Rgba8Image> levels, const XboxDdsSpec& spec, const std::filesystem::path& destination)
-{
-    return detail::WriteXboxDdsWithPublisher(levels, spec, destination, detail::PublishDds);
-}
-
-std::expected<void, XboxDdsWriteError>
-detail::WriteXboxDdsWithPublisher(std::span<const Rgba8Image> levels, const XboxDdsSpec& spec, const std::filesystem::path& destination, DdsPublisher publish)
-{
-    const auto bytes = EncodeXboxDds(levels, spec);
-    if (!bytes)
-    {
-        return std::unexpected(bytes.error());
-    }
-    const auto published = publish(*bytes, destination, [&](std::span<const std::byte> readBackBytes)
-                                   {
-                                       const auto document = ParseDdsDocument(readBackBytes, spec.payloadLayout);
-                                       if (!document || document->mipIssue || document->mipLevels.size() != levels.size())
-                                       {
-                                           return false;
-                                       }
-                                       for (std::size_t mip = 0; mip < levels.size(); ++mip)
-                                       {
-                                           const auto& source  = levels[mip];
-                                           const auto& decoded = document->mipLevels[mip];
-                                           if (decoded.width != source.width || decoded.height != source.height)
-                                           {
-                                               return false;
-                                           }
-                                           if (spec.format == XboxTextureFormat::Argb8)
-                                           {
-                                               if (decoded.rgba8 != source.rgba8)
-                                               {
-                                                   return false;
-                                               }
-                                           }
-                                           else
-                                           {
-                                               const auto blocks = EncodeBlocks(source, spec.format);
-                                               if (!blocks)
-                                               {
-                                                   return false;
-                                               }
-                                               const auto expected = DecodeBlocks(*blocks, source.width, source.height, spec.format);
-                                               if (!expected || decoded.rgba8 != expected->rgba8)
-                                               {
-                                                   return false;
-                                               }
-                                           }
-                                       }
-                                       return true;
-                                   });
-    if (!published)
-    {
-        return std::unexpected(publicationError(published.error()));
-    }
-    return {};
 }
 
 } // namespace rerevved::tools
