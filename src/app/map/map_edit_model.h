@@ -12,12 +12,9 @@
 namespace rerevved::tools
 {
 
-inline constexpr std::size_t      kMapUndoLimit         = 128;
-inline constexpr std::string_view kMapOrientationLabel  = "game view: file rows left to right, file columns top to bottom";
-inline constexpr std::string_view kMapTerrainNameSource = "names from Research terrain discriminator";
-inline constexpr std::string_view kMapTileEvidenceLabel = "static version 1.3 evidence";
-inline constexpr std::size_t      kMapMarkerLimit       = 8;
-inline constexpr std::size_t      kMapRetailMarkerCount = 5;
+inline constexpr std::size_t kMapUndoLimit         = 128;
+inline constexpr std::size_t kMapMarkerLimit       = 8;
+inline constexpr std::size_t kMapRetailMarkerCount = 5;
 // Retail maps use only terrain codes 0-7. 8-15 have no game terrain, so the brush stops at 7.
 inline constexpr std::uint8_t kMapLastTerrainCode = 7;
 
@@ -122,33 +119,27 @@ struct MapTileWarning
 
 [[nodiscard]] const std::array<MapTileColor, 16>& MapTilePalette() noexcept;
 [[nodiscard]] MapTileColor                        MapTilePaletteColor(std::byte value) noexcept;
-[[nodiscard]] std::string                         FormatMapTileBits(std::byte value);
 
 [[nodiscard]] std::string_view               MapEditErrorMessage(MapEditError error);
 [[nodiscard]] std::uint8_t                   MapBrushMask(MapBrush brush) noexcept;
 [[nodiscard]] std::optional<std::size_t>     MapTileOffset(std::size_t row, std::size_t column) noexcept;
 [[nodiscard]] std::optional<MapTilePosition> MapTileCoordinates(std::size_t offset) noexcept;
 [[nodiscard]] std::optional<std::size_t>     MapTileAtPoint(float x, float y, float cellSize) noexcept;
-[[nodiscard]] std::uint8_t                   MapTileShade(std::byte value) noexcept;
 
 // Owns one session draft. Imports and edits never expose mutable source bytes or file output.
 class MapEditModel
 {
 public:
-    [[nodiscard]] std::expected<void, MapEditError> StartSynthetic();
-    // A new map from generated tiles. Like StartSynthetic, it is not a copy of a file.
+    // A new map from generated tiles. It is not a copy of a file.
     [[nodiscard]] std::expected<void, MapEditError> StartNew(MapDocument seed);
     [[nodiscard]] std::expected<void, MapEditError> StartImported(MapDocument document);
     // Resumes a saved draft from its origin and edited bytes. Undo history starts empty.
     [[nodiscard]] std::expected<void, MapEditError> StartSaved(MapDocument origin, MapDocument edited, bool fromBlank);
-    [[nodiscard]] std::expected<void, std::string>  ImportBytes(std::span<const std::byte> bytes);
     void                                            Reset() noexcept;
 
     [[nodiscard]] const MapDocument*                Document() const noexcept;
     [[nodiscard]] const MapDocument*                Source() const noexcept;
     [[nodiscard]] bool                              Synthetic() const noexcept;
-    [[nodiscard]] std::uint64_t                     Revision() const noexcept;
-    [[nodiscard]] std::string_view                  OrientationLabel() const noexcept;
     [[nodiscard]] std::optional<std::size_t>        SelectedTile() const noexcept;
     [[nodiscard]] std::expected<void, MapEditError> SelectTile(std::size_t offset);
 
@@ -175,7 +166,6 @@ private:
     std::optional<MapDocument>                         source;
     std::optional<MapDocument>                         document;
     bool                                               synthetic = false;
-    std::uint64_t                                      revision  = 0;
     std::optional<std::size_t>                         selectedTile;
     MapBrushSettings                                   brush;
     std::optional<std::array<std::byte, kMapCoreSize>> strokeBefore;

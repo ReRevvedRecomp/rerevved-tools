@@ -23,12 +23,6 @@ namespace rerevved::tools
 namespace
 {
 
-std::string utf8(const std::filesystem::path& path)
-{
-    const auto text = path.u8string();
-    return { text.begin(), text.end() };
-}
-
 std::vector<std::filesystem::path> foldersOf(const std::filesystem::path& file)
 {
     std::vector<std::filesystem::path> folders;
@@ -99,7 +93,7 @@ std::string openFileLabel(const DocumentWorkspace& workspace, const AssetDocumen
     }
     if (group.size() < 2)
     {
-        return utf8(path.filename());
+        return PathToUtf8(path.filename());
     }
     const auto othersThan = [&](std::size_t index)
     {
@@ -120,7 +114,7 @@ std::string openFileLabel(const DocumentWorkspace& workspace, const AssetDocumen
         clash = other != self && distinctFolder(group[other], othersThan(other)) == mine;
     }
     const auto folder = clash ? trailingFolders(group[self], othersThan(self), path.parent_path()) : mine;
-    return utf8(path.filename()) + " - " + utf8(folder);
+    return PathToUtf8(path.filename()) + " - " + PathToUtf8(folder);
 }
 
 std::string archiveSource(const AssetDocument& document)
@@ -242,7 +236,7 @@ void InspectionPane::drawOpenFiles()
         ImGui::GetWindowDrawList()->PopClipRect();
         if (ImGui::IsItemHovered())
         {
-            ImGui::SetTooltip("%s", utf8(document.inspection.path).c_str());
+            ImGui::SetTooltip("%s", PathToUtf8(document.inspection.path).c_str());
         }
         ImGui::SameLine();
         ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(0, 0, 0, 0));
@@ -570,16 +564,6 @@ std::optional<std::filesystem::path> InspectionPane::SourcesRoot() const
 DocumentWorkspace& InspectionPane::Workspace() noexcept
 {
     return workspace;
-}
-
-std::optional<InspectionSelection> InspectionPane::Selection() const noexcept
-{
-    const auto* document = workspace.Active();
-    if (!document)
-    {
-        return std::nullopt;
-    }
-    return InspectionSelection{ document->id, document->archive.selectedEntry, document->archive.openAttempts };
 }
 
 void InspectionPane::Draw(bool visible)

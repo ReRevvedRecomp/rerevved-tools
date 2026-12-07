@@ -4,17 +4,13 @@
 
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <filesystem>
-#include <fstream>
 #include <iostream>
 #include <limits>
 #include <span>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -252,11 +248,6 @@ void testErrorMessages()
         std::pair{ FpkWriteError::DuplicateName, "FPK entry names must be unique after ASCII case folding." },
         std::pair{ FpkWriteError::LookupCollision, "Distinct FPK entry names have the same registered lookup CRC." },
         std::pair{ FpkWriteError::SizeOverflow, "The FPK entry count, table, payload, or archive size exceeds its supported range." },
-        std::pair{ FpkWriteError::DestinationExists, "The FPK destination already exists." },
-        std::pair{ FpkWriteError::OpenFailed, "Could not create a temporary FPK file beside the destination." },
-        std::pair{ FpkWriteError::WriteFailed, "Could not write the complete FPK file." },
-        std::pair{ FpkWriteError::FinalizationFailed, "Could not finalize the new FPK file. The destination volume must support hard links." },
-        std::pair{ FpkWriteError::ReadBackFailed, "FPK parser readback did not match the archive names, ranges, and bytes exactly." },
     };
     for (const auto& [error, message] : messages)
     {
@@ -264,79 +255,14 @@ void testErrorMessages()
     }
 }
 
-void testFileWriting(const std::filesystem::path& scratch)
-{
-    const auto      root = scratch / ("rerevved-tools-fpk-" +
-                                      std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-    std::error_code error;
-    const auto      created = std::filesystem::create_directory(root, error);
-    expect(created && !error, "create a fresh FPK test directory");
-    if (!created || error)
-    {
-        return;
-    }
-    const auto destination       = root / "archive.fpk";
-    const auto occupiedTemporary = root / "archive.fpk.tmp-0";
-    const auto existing          = root / "existing.fpk";
-    for (const auto& path : { occupiedTemporary, existing })
-    {
-        std::ofstream output(path, std::ios::binary | std::ios::noreplace);
-        output.write("keep", 4);
-        expect(static_cast<bool>(output), "create an exclusive sentinel file");
-    }
-
-    const auto archive = makeArchive();
-    const auto written = WriteFpkArchive(archive, destination);
-    expect(written.has_value(), "write a new archive after parser read-back despite an occupied temp name");
-    const auto loaded = LoadFpkDocument(destination);
-    expect(loaded && loaded->bytes == fixtureBytes(), "on-disk archive matches every pinned byte");
-    if (loaded)
-    {
-        expectNames(loaded->bytes, archive);
-    }
-    const auto refused = WriteFpkArchive(archive, existing);
-    expect(!refused && refused.error() == FpkWriteError::DestinationExists, "existing file destination is refused");
-    const auto directoryRefused = WriteFpkArchive(archive, root);
-    expect(!directoryRefused && directoryRefused.error() == FpkWriteError::DestinationExists, "existing directory destination is refused");
-    const auto missingParent = WriteFpkArchive(archive, root / "missing" / "archive.fpk");
-    expect(!missingParent && missingParent.error() == FpkWriteError::OpenFailed, "missing destination parent is an open failure");
-    const auto invalid = WriteFpkArchive({ { { "a/b", {} } } }, root / "invalid.fpk");
-    expect(!invalid && invalid.error() == FpkWriteError::InvalidName, "invalid model is rejected before filesystem output");
-    expect(!std::filesystem::exists(root / "invalid.fpk"), "invalid archive creates no destination");
-
-    for (const auto& path : { occupiedTemporary, existing })
-    {
-        std::ifstream       input(path, std::ios::binary);
-        std::array<char, 5> sentinel{};
-        input.read(sentinel.data(), static_cast<std::streamsize>(sentinel.size()));
-        expect(input.gcount() == 4 && std::string_view(sentinel.data(), 4) == "keep",
-               "existing destinations and unowned temp siblings retain every byte");
-    }
-    std::size_t entryCount = 0;
-    for ([[maybe_unused]] const auto& entry : std::filesystem::directory_iterator(root))
-    {
-        ++entryCount;
-    }
-    expect(entryCount == 3, "writer removes only its own temporary sibling");
-    for (const auto& path : { destination, occupiedTemporary, existing })
-    {
-        std::filesystem::remove(path, error);
-    }
-    expect(std::filesystem::remove(root, error) && !error, "remove only the named FPK test outputs and empty owned directory");
-}
-
 } // namespace
 
-int main(int argc, char** argv)
+int main()
 {
-    const auto scratch = argc == 3 && std::string_view(argv[1]) == "--scratch-root"
-                             ? std::filesystem::path(argv[2])
-                             : std::filesystem::temp_directory_path();
     testPinnedArchive();
     testAlignmentAndEmptyPayloads();
     testRejectedNames();
     testOverflowGuards();
     testErrorMessages();
-    testFileWriting(scratch);
     return failures == 0 ? 0 : 1;
 }

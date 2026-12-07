@@ -128,7 +128,6 @@ inline constexpr float Gutter      = 14.0F;
 
 void ApplyTheme(float dpiScale);
 
-[[nodiscard]] ImFont* RegularFont();
 [[nodiscard]] ImFont* StrongFont();
 [[nodiscard]] ImVec4  ToVec4(ImU32 color);
 

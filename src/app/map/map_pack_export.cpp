@@ -7,8 +7,8 @@
 #include "heights_dds.h"
 #include "map/map_edit_model.h"
 #include "map/scenario_form.h"
-#include "map_bundle_writer.h"
 #include "scenario_document.h"
+#include "sha256.h"
 #include "terrain_dds.h"
 
 #include <algorithm>
@@ -431,7 +431,6 @@ std::expected<MapPackAssembly, std::string> AssembleMapPack(std::span<const MapP
         {
             return std::unexpected("Archive entry " + archive.entries[index].name + " did not read back.");
         }
-        assembly.entryNames.push_back(archive.entries[index].name);
     }
     assembly.sha256  = CalculateMapBundleSha256(*encoded);
     assembly.archive = std::move(*encoded);

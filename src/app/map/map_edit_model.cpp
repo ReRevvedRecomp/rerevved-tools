@@ -227,32 +227,6 @@ std::vector<MapTileWarning> MapDraftWarnings(const MapDocument& document)
     return warnings;
 }
 
-std::string FormatMapTileBits(std::byte value)
-{
-    const auto  byte   = std::to_integer<unsigned int>(value);
-    std::string result = std::format("Bits 0-3: 0x{:X}\nSet bits: ", byte & 0x0FU);
-    bool        any    = false;
-    for (unsigned int bit = 0; bit < 8; ++bit)
-    {
-        if ((byte & (1U << bit)) != 0)
-        {
-            result += (any ? ", " : "") + std::to_string(bit);
-            any = true;
-        }
-    }
-    if (!any)
-    {
-        result += "none";
-    }
-    for (const auto& [mask, label] : std::array<std::pair<unsigned int, const char*>, 4>{ { { 0x10U, "raw bit 0x10" }, { 0x20U, "raw bit 0x20" }, { 0x40U, "Flag 0x40" }, { 0x80U, "Flag 0x80" } } })
-    {
-        result += '\n';
-        result += label;
-        result += (byte & mask) != 0 ? ": set" : ": clear";
-    }
-    return result;
-}
-
 std::string_view MapEditErrorMessage(MapEditError error)
 {
     switch (error)
@@ -324,18 +298,6 @@ std::optional<std::size_t> MapTileAtPoint(float x, float y, float cellSize) noex
     return MapTileOffset(static_cast<std::size_t>(row), static_cast<std::size_t>(column));
 }
 
-std::uint8_t MapTileShade(std::byte value) noexcept
-{
-    return static_cast<std::uint8_t>(20U + (std::to_integer<unsigned int>(value) & 0x0FU) * 15U);
-}
-
-std::expected<void, MapEditError> MapEditModel::StartSynthetic()
-{
-    MapDocument seed{};
-    seed.footer.fill(std::byte{ 0xFF });
-    return StartNew(seed);
-}
-
 std::expected<void, MapEditError> MapEditModel::StartNew(MapDocument seed)
 {
     auto result = StartImported(std::move(seed));
@@ -355,7 +317,6 @@ std::expected<void, MapEditError> MapEditModel::StartImported(MapDocument value)
     source    = value;
     document  = std::move(value);
     synthetic = false;
-    ++revision;
     return {};
 }
 
@@ -370,21 +331,6 @@ std::expected<void, MapEditError> MapEditModel::StartSaved(MapDocument origin, M
     return result;
 }
 
-std::expected<void, std::string> MapEditModel::ImportBytes(std::span<const std::byte> bytes)
-{
-    if (document)
-    {
-        return std::unexpected(std::string(MapEditErrorMessage(MapEditError::DraftExists)));
-    }
-    auto parsed = ParseMapDocument(bytes);
-    if (!parsed)
-    {
-        return std::unexpected(std::string(MapDocumentErrorMessage(parsed.error())));
-    }
-    static_cast<void>(StartImported(std::move(*parsed)));
-    return {};
-}
-
 void MapEditModel::Reset() noexcept
 {
     source.reset();
@@ -394,7 +340,6 @@ void MapEditModel::Reset() noexcept
     history.clear();
     historyPosition = 0;
     synthetic       = false;
-    ++revision;
 }
 
 const MapDocument* MapEditModel::Document() const noexcept
@@ -410,16 +355,6 @@ const MapDocument* MapEditModel::Source() const noexcept
 bool MapEditModel::Synthetic() const noexcept
 {
     return synthetic;
-}
-
-std::uint64_t MapEditModel::Revision() const noexcept
-{
-    return revision;
-}
-
-std::string_view MapEditModel::OrientationLabel() const noexcept
-{
-    return kMapOrientationLabel;
 }
 
 std::optional<std::size_t> MapEditModel::SelectedTile() const noexcept
@@ -494,7 +429,6 @@ std::expected<bool, MapEditError> MapEditModel::Paint(std::size_t offset)
         return false;
     }
     document->core[offset] = replacement;
-    ++revision;
     return true;
 }
 
@@ -536,10 +470,6 @@ bool MapEditModel::CancelStroke()
     const bool changed = document->core != *strokeBefore;
     document->core     = *strokeBefore;
     strokeBefore.reset();
-    if (changed)
-    {
-        ++revision;
-    }
     return changed;
 }
 
@@ -558,14 +488,9 @@ std::expected<bool, MapEditError> MapEditModel::ReplaceTiles(const std::array<st
     {
         return std::unexpected(MapEditError::StrokeActive);
     }
-    strokeBefore       = document->core;
-    document->core     = core;
-    const bool changed = EndStroke();
-    if (changed)
-    {
-        ++revision;
-    }
-    return changed;
+    strokeBefore   = document->core;
+    document->core = core;
+    return EndStroke();
 }
 
 bool MapEditModel::CanUndo() const noexcept
@@ -588,7 +513,6 @@ bool MapEditModel::Undo()
     {
         document->core[change.offset] = change.before;
     }
-    ++revision;
     return true;
 }
 
@@ -602,7 +526,6 @@ bool MapEditModel::Redo()
     {
         document->core[change.offset] = change.after;
     }
-    ++revision;
     return true;
 }
 

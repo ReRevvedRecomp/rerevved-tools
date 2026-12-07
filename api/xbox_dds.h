@@ -1,11 +1,9 @@
 #pragma once
 
 #include "dds_document.h"
-#include "dds_writer.h"
 #include "xbox_texture.h"
 
 #include <expected>
-#include <filesystem>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -22,11 +20,6 @@ enum class XboxDdsWriteError
     PackedMipTailUnsupported,
     SizeOverflow,
     PixelLimitExceeded,
-    DestinationExists,
-    OpenFailed,
-    WriteFailed,
-    FinalizationFailed,
-    ReadBackFailed,
 };
 
 struct XboxDdsSpec
@@ -46,11 +39,6 @@ EncodeXboxDds(std::span<const Rgba8Image> levels, const XboxDdsSpec& spec);
 [[nodiscard]] std::expected<std::vector<Rgba8Image>, XboxDdsWriteError>
 GenerateXboxMipLevels(const Rgba8Image& image, std::uint32_t count);
 
-[[nodiscard]] std::expected<void, XboxDdsWriteError>
-WriteXboxDds(std::span<const Rgba8Image>  levels,
-             const XboxDdsSpec&           spec,
-             const std::filesystem::path& destination);
-
 namespace detail
 {
 
@@ -61,13 +49,6 @@ ValidateDdsPixelBudget(const DdsMetadata& metadata, std::uint32_t levelCount);
 using DdsMipDescriber = decltype(&DescribeMipChain);
 [[nodiscard]] std::expected<DdsDocument, DdsDocumentError>
 ParseDdsDocumentWithMipDescriber(std::span<const std::byte> bytes, DdsPayloadLayout layout, DdsMipDescriber describe);
-
-using DdsPublisher = decltype(&PublishDds);
-[[nodiscard]] std::expected<void, XboxDdsWriteError>
-WriteXboxDdsWithPublisher(std::span<const Rgba8Image>  levels,
-                          const XboxDdsSpec&           spec,
-                          const std::filesystem::path& destination,
-                          DdsPublisher                 publish);
 
 } // namespace detail
 

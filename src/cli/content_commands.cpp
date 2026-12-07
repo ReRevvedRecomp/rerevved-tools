@@ -222,22 +222,32 @@ std::expected<std::vector<std::byte>, std::string> readEntry(std::string_view ar
     return std::unexpected(std::format("{} has no entry named {}.", std::filesystem::path(archive).filename().string(), name));
 }
 
+std::expected<Gr2StringDatabase, std::string> readDatabase(std::string_view stringArchive)
+{
+    const auto bytes = readEntry(stringArchive, kStringDatabase);
+    if (!bytes)
+    {
+        return std::unexpected(bytes.error());
+    }
+    auto parsed = ParseGr2StringDatabase(*bytes);
+    if (!parsed)
+    {
+        return std::unexpected(std::format("{}: {}", kStringDatabase, Gr2ErrorMessage(parsed.error())));
+    }
+    return std::move(*parsed);
+}
+
 std::expected<Gr2Document, std::string> readDocument(std::string_view archive, std::string_view entry, std::optional<std::string_view> stringArchive)
 {
     std::optional<Gr2StringDatabase> database;
     if (stringArchive)
     {
-        const auto bytes = readEntry(*stringArchive, kStringDatabase);
-        if (!bytes)
+        auto read = readDatabase(*stringArchive);
+        if (!read)
         {
-            return std::unexpected(bytes.error());
+            return std::unexpected(read.error());
         }
-        auto parsed = ParseGr2StringDatabase(*bytes);
-        if (!parsed)
-        {
-            return std::unexpected(std::format("{}: {}", kStringDatabase, Gr2ErrorMessage(parsed.error())));
-        }
-        database = std::move(*parsed);
+        database = std::move(*read);
     }
     const auto bytes = readEntry(archive, entry);
     if (!bytes)
@@ -489,21 +499,6 @@ int describePose(std::string_view archive, std::string_view model, std::string_v
     }
     out << "\n]}\n";
     return kContentExitSuccess;
-}
-
-std::expected<Gr2StringDatabase, std::string> readDatabase(std::string_view stringArchive)
-{
-    const auto bytes = readEntry(stringArchive, kStringDatabase);
-    if (!bytes)
-    {
-        return std::unexpected(bytes.error());
-    }
-    auto parsed = ParseGr2StringDatabase(*bytes);
-    if (!parsed)
-    {
-        return std::unexpected(std::format("{}: {}", kStringDatabase, Gr2ErrorMessage(parsed.error())));
-    }
-    return std::move(*parsed);
 }
 
 bool writeNewFile(const std::filesystem::path& path, std::span<const std::byte> bytes, std::ostream& err)

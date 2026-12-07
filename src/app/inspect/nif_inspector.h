@@ -41,11 +41,6 @@ struct NifInspectorState
     InspectorNavigationState sourceTextures;
 };
 
-inline void ResetNifInspectorState(NifInspectorState& state) noexcept
-{
-    state = {};
-}
-
 void DrawNifInspector(const NifDocument* document,
                       std::string_view   error,
                       NifInspectorState& state);

@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <expected>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <optional>
 #include <span>
@@ -35,6 +36,19 @@ std::vector<std::byte> bytesOf(std::string_view text)
     return { bytes.begin(), bytes.end() };
 }
 
+bool writeFpkArchive(const FpkArchive& archive, const std::filesystem::path& destination)
+{
+    const auto encoded = EncodeFpkArchive(archive);
+    if (!encoded)
+    {
+        return false;
+    }
+    std::ofstream output(destination, std::ios::binary | std::ios::noreplace);
+    output.write(reinterpret_cast<const char*>(encoded->data()), static_cast<std::streamsize>(encoded->size()));
+    output.close();
+    return static_cast<bool>(output);
+}
+
 void testArchiveDialog(const std::filesystem::path& scratch)
 {
     const auto      token = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -43,7 +57,7 @@ void testArchiveDialog(const std::filesystem::path& scratch)
     expect(std::filesystem::create_directory(root, error) && !error, "create the owned workshop tab test directory");
     const auto                 archive  = root / "leaders.fpk";
     constexpr std::string_view manifest = "<Asset><Model file=\"hero.gr2\"/></Asset>";
-    expect(WriteFpkArchive({ { { "Archer_Helmet.xml", bytesOf(manifest) }, { "hero.xml", bytesOf(manifest) }, { "Hero_Wave.xml", bytesOf(manifest) } } }, archive).has_value(), "write the synthetic archive");
+    expect(writeFpkArchive({ { { "Archer_Helmet.xml", bytesOf(manifest) }, { "hero.xml", bytesOf(manifest) }, { "Hero_Wave.xml", bytesOf(manifest) } } }, archive), "write the synthetic archive");
 
     LeadersTabState state;
     UseArchiveDialogResult(state, std::unexpected(NativeDialogError::Unsupported));

@@ -22,8 +22,6 @@ struct InspectorNavigationState
     std::string                                    navigationError;
 };
 
-void ResetInspectorNavigationState(InspectorNavigationState& state) noexcept;
-
 // Filtering uses an ASCII case insensitive substring over the supplied display labels. The
 // caller owns the labels, so it can include an original index and any escaped retained name.
 [[nodiscard]] std::vector<std::size_t> FilterInspectorIndices(

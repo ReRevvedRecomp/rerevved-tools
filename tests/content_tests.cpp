@@ -46,6 +46,19 @@ std::vector<std::byte> bytesOf(std::string_view text)
     return { bytes.begin(), bytes.end() };
 }
 
+bool writeFpkArchive(const FpkArchive& archive, const std::filesystem::path& destination)
+{
+    const auto encoded = EncodeFpkArchive(archive);
+    if (!encoded)
+    {
+        return false;
+    }
+    std::ofstream output(destination, std::ios::binary | std::ios::noreplace);
+    output.write(reinterpret_cast<const char*>(encoded->data()), static_cast<std::streamsize>(encoded->size()));
+    output.close();
+    return static_cast<bool>(output);
+}
+
 std::expected<AssetManifest, AssetManifestError> parse(std::string_view text)
 {
     return ParseAssetManifest(std::as_bytes(std::span(text)));
@@ -153,8 +166,8 @@ void testCommands(const std::filesystem::path& scratch)
         { "Hero_Wave.gr2", bytesOf("WAVE!!!") },
         { "bad.XML", bytesOf("<Asset>") },
     } };
-    expect(WriteFpkArchive(source, archive).has_value(), "write the synthetic leader archive");
-    expect(WriteFpkArchive({ { { "only.bin", bytesOf("x") } } }, broken).has_value(), "write the second synthetic archive");
+    expect(writeFpkArchive(source, archive), "write the synthetic leader archive");
+    expect(writeFpkArchive({ { { "only.bin", bytesOf("x") } } }, broken), "write the second synthetic archive");
     const auto archiveText = archive.string();
 
     const auto entries = run({ "entries", archiveText });
@@ -244,8 +257,8 @@ void testGr2Commands(const std::filesystem::path& scratch)
     const auto strings = root / "strings.fpk";
 
     const auto packed = synthetic_gr2::BuildDocument({ .bigEndian = true, .databaseCrc = 77 });
-    expect(WriteFpkArchive({ { { "hero.gr2", synthetic_gr2::BuildDocument().file }, { "packed.gr2", packed.file }, { "hat.gr2", synthetic_gr2::BuildRigidPiece().file }, { "bow.gr2", synthetic_gr2::BuildWeightedModel().file }, { "notes.txt", bytesOf("x") } } }, models).has_value(), "write the synthetic model archive");
-    expect(WriteFpkArchive({ { { "StringDatabase.gsd", synthetic_gr2::BuildStringDatabase(packed.strings, 77) } } }, strings).has_value(), "write the synthetic string archive");
+    expect(writeFpkArchive({ { { "hero.gr2", synthetic_gr2::BuildDocument().file }, { "packed.gr2", packed.file }, { "hat.gr2", synthetic_gr2::BuildRigidPiece().file }, { "bow.gr2", synthetic_gr2::BuildWeightedModel().file }, { "notes.txt", bytesOf("x") } } }, models), "write the synthetic model archive");
+    expect(writeFpkArchive({ { { "StringDatabase.gsd", synthetic_gr2::BuildStringDatabase(packed.strings, 77) } } }, strings), "write the synthetic string archive");
     const auto modelsText  = models.string();
     const auto stringsText = strings.string();
 
@@ -568,7 +581,7 @@ void testAttachments(const std::filesystem::path& scratch)
         { "gone_piece.xml", manifest("absent.gr2", false) },
         { "hero_helmet_span.xml", manifest("hat.gr2", false) },
     } };
-    expect(WriteFpkArchive(input, archive).has_value(), "write the synthetic unit archive");
+    expect(writeFpkArchive(input, archive), "write the synthetic unit archive");
     const auto check = [&]
     {
         const auto library = ReadLeaderLibrary(archive);
@@ -634,8 +647,8 @@ void testLeaderViewer(const std::filesystem::path& scratch)
                                           "</Asset>\r\n";
     const auto                 packed   = synthetic_gr2::BuildDocument({ .bigEndian = true, .databaseCrc = 77 });
     const FpkArchive           input{ { { "hero.xml", bytesOf(manifest) }, { "hero.gr2", synthetic_gr2::BuildDocument().file }, { "HERO_diff.dds", plainDds(2, 2, { 200, 100, 50 }) }, { "packed.gr2", packed.file }, { "notes.gr2", bytesOf("x") } } };
-    expect(WriteFpkArchive(input, leaders).has_value() && WriteFpkArchive(input, lonely).has_value(), "write the synthetic leader archives");
-    expect(WriteFpkArchive({ { { "StringDatabase.gsd", synthetic_gr2::BuildStringDatabase(packed.strings, 77) }, { "trim_diff.dds", plainDds(2, 2, { 10, 20, 30 }) } } }, strings).has_value(), "write the synthetic string archive beside one of them");
+    expect(writeFpkArchive(input, leaders) && writeFpkArchive(input, lonely), "write the synthetic leader archives");
+    expect(writeFpkArchive({ { { "StringDatabase.gsd", synthetic_gr2::BuildStringDatabase(packed.strings, 77) }, { "trim_diff.dds", plainDds(2, 2, { 10, 20, 30 }) } } }, strings), "write the synthetic string archive beside one of them");
 
     const auto library = ReadLeaderLibrary(leaders);
     expect(library.has_value() && library->leaders.size() == 1, "the synthetic archive lists one leader");
@@ -775,7 +788,7 @@ void testViewerLimits(const std::filesystem::path& scratch)
     };
     const auto       encoded  = EncodeFpkArchive(crowded(plainDds(2, 2, { 200, 100, 50 })));
     const FpkArchive distinct = crowded(plainDds(2, 2, { 10, 20, 30 }));
-    expect(encoded.has_value() && WriteFpkArchive(distinct, budget).has_value(), "write the synthetic archives for the viewer limits");
+    expect(encoded.has_value() && writeFpkArchive(distinct, budget), "write the synthetic archives for the viewer limits");
     if (encoded)
     {
         auto bytes = *encoded;
@@ -827,10 +840,10 @@ void testViewerLimits(const std::filesystem::path& scratch)
     for (std::size_t index = 0; index < 5; ++index)
     {
         siblings.push_back(crowd / std::format("s{}.fpk", index));
-        expect(WriteFpkArchive(FpkArchive{ names }, siblings.back()).has_value(), "write a synthetic sibling archive");
+        expect(writeFpkArchive(FpkArchive{ names }, siblings.back()), "write a synthetic sibling archive");
     }
     const FpkArchive lacking{ { { "hero.xml", bytesOf(manifest) }, { "hero.gr2", gr2 }, { "HERO_diff.dds", plainDds(2, 2, { 1, 2, 3 }) } } };
-    expect(WriteFpkArchive(lacking, leaders).has_value() && WriteFpkArchive(lacking, odd).has_value(), "write the synthetic archives that lack the trim texture");
+    expect(writeFpkArchive(lacking, leaders) && writeFpkArchive(lacking, odd), "write the synthetic archives that lack the trim texture");
     const auto crowdLibrary = ReadLeaderLibrary(leaders);
     if (crowdLibrary && crowdLibrary->leaders.size() == 1)
     {
@@ -889,7 +902,7 @@ void testViewerLimits(const std::filesystem::path& scratch)
         { "a_diff.dds", plainDds(2, 2, { 3, 3, 3 }) },
         { "b_diff.dds", plainDds(2, 2, { 4, 4, 4 }) },
     } };
-    expect(WriteFpkArchive(unitInput, units).has_value(), "write the synthetic unit archive with two sets");
+    expect(writeFpkArchive(unitInput, units), "write the synthetic unit archive with two sets");
     const auto unitLibrary = ReadLeaderLibrary(units);
     if (unitLibrary && !unitLibrary->leaders.empty())
     {
@@ -946,7 +959,7 @@ void testExportCommands(const std::filesystem::path& scratch)
     const auto models  = root / "models.fpk";
     const auto strings = root / "strings.fpk";
     const auto packed  = synthetic_gr2::BuildDocument({ .bigEndian = true, .databaseCrc = 77 });
-    expect(WriteFpkArchive({ { { "packed.gr2", packed.file },
+    expect(writeFpkArchive({ { { "packed.gr2", packed.file },
                                { "hatfirst.gr2", synthetic_gr2::BuildDocument({ .hatFirst = true }).file },
                                { "gap.gr2", synthetic_gr2::BuildDocument({ .secondGroupTriangles = 0 }).file },
                                { "twins.gr2", synthetic_gr2::BuildDocument({ .skinName = "Mat", .trimName = "Mat" }).file },
@@ -955,10 +968,9 @@ void testExportCommands(const std::filesystem::path& scratch)
                                { "nonefirst.gr2", synthetic_gr2::BuildDocument({ .hatFirst = true, .skinName = "None" }).file },
                                { "hero_diff.dds", plainDds(2, 1, { 200, 100, 50 }) },
                                { "notes.txt", bytesOf("x") } } },
-                           models)
-               .has_value(),
+                           models),
            "write the synthetic export archive");
-    expect(WriteFpkArchive({ { { "StringDatabase.gsd", synthetic_gr2::BuildStringDatabase(packed.strings, 77) } } }, strings).has_value(), "write the synthetic string archive");
+    expect(writeFpkArchive({ { { "StringDatabase.gsd", synthetic_gr2::BuildStringDatabase(packed.strings, 77) } } }, strings), "write the synthetic string archive");
     const auto modelsText  = models.string();
     const auto stringsText = strings.string();
     const auto failed      = [&](std::initializer_list<std::string_view> arguments, std::string_view message)
@@ -1038,7 +1050,7 @@ void testLibraryDuplicates(const std::filesystem::path& scratch)
     expect(std::filesystem::create_directory(root, error) && !error, "create the owned duplicate test directory");
     const auto                 archive   = root / "leaders.fpk";
     constexpr std::string_view tableText = "<Attachments>\r\n<Attachment file=\"Hero_Helmet_CHIN.xml\" civ=\"CHIN\" bone=\"Dummy_Helmet\"/>\r\n</Attachments>\r\n";
-    expect(WriteFpkArchive({ { { "a.xml", bytesOf(kManifest) }, { "b.xml", bytesOf(kManifest) }, { "t1.xml", bytesOf(tableText) }, { "t2.xml", bytesOf(tableText) }, { "c.xml", bytesOf(kManifest) } } }, archive).has_value(), "write the synthetic archive of equal manifests");
+    expect(writeFpkArchive({ { { "a.xml", bytesOf(kManifest) }, { "b.xml", bytesOf(kManifest) }, { "t1.xml", bytesOf(tableText) }, { "t2.xml", bytesOf(tableText) }, { "c.xml", bytesOf(kManifest) } } }, archive), "write the synthetic archive of equal manifests");
     const auto separate = ReadLeaderLibrary(archive);
     expect(separate.has_value() && separate->leaders.size() == 3 && separate->attachmentTables.size() == 2, "manifests stored apart are each read");
 

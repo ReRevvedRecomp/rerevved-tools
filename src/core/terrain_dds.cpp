@@ -1,6 +1,5 @@
 #include "terrain_dds.h"
 
-#include "dds_writer.h"
 #include "xbox_texture.h"
 
 #include <algorithm>
@@ -41,26 +40,6 @@ Header makeHeader(std::uint32_t side)
     return bytes;
 }
 
-Error publicationError(DdsWriteError error)
-{
-    switch (error)
-    {
-        case DdsWriteError::DestinationExists:
-            return Error::DestinationExists;
-        case DdsWriteError::OpenFailed:
-            return Error::OpenFailed;
-        case DdsWriteError::WriteFailed:
-            return Error::WriteFailed;
-        case DdsWriteError::FinalizationFailed:
-            return Error::FinalizationFailed;
-        case DdsWriteError::ReadBackFailed:
-        case DdsWriteError::UnsupportedContract:
-        case DdsWriteError::ContractMismatch:
-            return Error::ReadBackFailed;
-    }
-    return Error::ReadBackFailed;
-}
-
 } // namespace
 
 std::string_view TerrainDdsErrorMessage(TerrainDdsError error)
@@ -75,16 +54,6 @@ std::string_view TerrainDdsErrorMessage(TerrainDdsError error)
             return "Terrain DDS length does not match its role.";
         case Error::HeaderMismatch:
             return "Terrain DDS header differs from the shipped DXT1 layout.";
-        case Error::DestinationExists:
-            return DdsWriteErrorMessage(DdsWriteError::DestinationExists);
-        case Error::OpenFailed:
-            return DdsWriteErrorMessage(DdsWriteError::OpenFailed);
-        case Error::WriteFailed:
-            return DdsWriteErrorMessage(DdsWriteError::WriteFailed);
-        case Error::FinalizationFailed:
-            return DdsWriteErrorMessage(DdsWriteError::FinalizationFailed);
-        case Error::ReadBackFailed:
-            return "Terrain DDS readback did not match the encoded blocks.";
     }
     return "Unknown terrain DDS error.";
 }
@@ -146,26 +115,6 @@ ParseTerrainDds(TerrainTexture role, std::span<const std::byte> bytes)
         return std::unexpected(Error::HeaderMismatch);
     }
     return bytes.subspan(128);
-}
-
-std::expected<void, TerrainDdsError>
-WriteTerrainDds(TerrainTexture role, std::span<const std::byte> bytes, const std::filesystem::path& destination)
-{
-    const auto blocks = ParseTerrainDds(role, bytes);
-    if (!blocks)
-    {
-        return std::unexpected(blocks.error());
-    }
-    const auto published = detail::PublishDds(bytes, destination, [&](std::span<const std::byte> readBack)
-                                              {
-                                                  const auto parsed = ParseTerrainDds(role, readBack);
-                                                  return parsed && std::ranges::equal(*parsed, *blocks);
-                                              });
-    if (!published)
-    {
-        return std::unexpected(publicationError(published.error()));
-    }
-    return {};
 }
 
 } // namespace rerevved::tools

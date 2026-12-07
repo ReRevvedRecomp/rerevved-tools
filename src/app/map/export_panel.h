@@ -13,8 +13,6 @@
 namespace rerevved::tools
 {
 
-class DocumentWorkspace;
-
 struct ExportPanelState
 {
     std::array<char, 128>              packName{};
@@ -41,6 +39,6 @@ void SetProtectedPaths(ExportPanelState& state, std::vector<std::filesystem::pat
 // The pack's name and description follow the scenario title and description. Its ID follows the
 // name until edited.
 void SyncPackWithScenario(ExportPanelState& state, const MapDraft& draft);
-void DrawExportPanel(CreatorWorkspace& workspace, ExportPanelState& state, ScenarioEditorState& scenario, DocumentWorkspace& activity, const MapDocument* map, bool fileDialogs);
+void DrawExportPanel(CreatorWorkspace& workspace, ExportPanelState& state, ScenarioEditorState& scenario, const MapDocument* map, bool fileDialogs);
 
 } // namespace rerevved::tools

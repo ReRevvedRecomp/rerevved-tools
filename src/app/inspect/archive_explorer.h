@@ -24,64 +24,6 @@ namespace rerevved::tools
 inline constexpr std::size_t kMaximumArchiveNavigationEntries =
     static_cast<std::size_t>(std::numeric_limits<int>::max()) - 1;
 
-struct ExtractionModalLayout
-{
-    float contentWidth;
-    float buttonWidth;
-    bool  stackButtons;
-};
-
-[[nodiscard]] constexpr ExtractionModalLayout CalculateExtractionModalLayout(
-    float workWidth,
-    float horizontalWindowPadding,
-    float itemSpacing)
-{
-    const auto contentWidth =
-        std::max(1.0F,
-                 std::min(600.0F, workWidth - horizontalWindowPadding * 2.0F));
-    const auto pairedButtonWidth =
-        std::min(120.0F, std::max(1.0F, (contentWidth - itemSpacing) / 2.0F));
-    const bool stackButtons = pairedButtonWidth < 120.0F;
-    const auto buttonWidth =
-        stackButtons ? std::min(120.0F, contentWidth) : pairedButtonWidth;
-    return { contentWidth, buttonWidth, stackButtons };
-}
-
-[[nodiscard]] constexpr float CalculateArchiveLabeledControlWidth(
-    float availableWidth,
-    float preferredWidth,
-    float labelWidth,
-    float labelSpacing)
-{
-    return std::min(
-        preferredWidth,
-        std::max(1.0F, availableWidth - labelWidth - labelSpacing));
-}
-
-struct ArchiveActionRowLayout
-{
-    float firstWidth;
-    float secondWidth;
-    bool  sameLine;
-};
-
-[[nodiscard]] constexpr ArchiveActionRowLayout CalculateArchiveActionRowLayout(
-    float availableWidth,
-    float preferredFirstWidth,
-    float firstLabelWidth,
-    float preferredSecondWidth,
-    float itemSpacing,
-    float labelSpacing)
-{
-    const auto firstWidth = CalculateArchiveLabeledControlWidth(
-        availableWidth, preferredFirstWidth, firstLabelWidth, labelSpacing);
-    const auto secondWidth =
-        std::min(preferredSecondWidth, std::max(1.0F, availableWidth));
-    const auto preferredRowWidth = preferredFirstWidth + firstLabelWidth +
-                                   labelSpacing + itemSpacing + preferredSecondWidth;
-    return { firstWidth, secondWidth, preferredRowWidth <= availableWidth };
-}
-
 struct ArchiveExplorerState
 {
     std::optional<std::size_t>      selectedEntry;

@@ -4,8 +4,11 @@
 
 #include <algorithm>
 #include <array>
+#include <expected>
 #include <iostream>
 #include <limits>
+#include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -35,6 +38,28 @@ std::array<std::byte, kMapEnvelopeSize> syntheticEnvelope()
     return bytes;
 }
 
+std::expected<void, MapEditError> startSynthetic(MapEditModel& model)
+{
+    MapDocument seed{};
+    seed.footer.fill(std::byte{ 0xFF });
+    return model.StartNew(seed);
+}
+
+std::expected<void, std::string> importBytes(MapEditModel& model, std::span<const std::byte> bytes)
+{
+    if (model.Document())
+    {
+        return std::unexpected(std::string(MapEditErrorMessage(MapEditError::DraftExists)));
+    }
+    auto parsed = ParseMapDocument(bytes);
+    if (!parsed)
+    {
+        return std::unexpected(std::string(MapDocumentErrorMessage(parsed.error())));
+    }
+    static_cast<void>(model.StartImported(std::move(*parsed)));
+    return {};
+}
+
 bool sameDocument(const MapDocument& left, const MapDocument& right)
 {
     return left.core == right.core && left.footer == right.footer;
@@ -44,7 +69,7 @@ void testStartAndExactImport()
 {
     MapEditModel model;
     expect(model.Document() == nullptr && model.Source() == nullptr, "new model has no draft or source");
-    expect(model.StartSynthetic().has_value(), "start synthetic fixed-profile draft");
+    expect(startSynthetic(model).has_value(), "start synthetic fixed-profile draft");
     expect(model.Synthetic(), "synthetic provenance is retained");
     expect(std::ranges::all_of(model.Document()->core, [](std::byte value)
                                {
@@ -56,29 +81,29 @@ void testStartAndExactImport()
                                    return value == std::byte{ 0xFF };
                                }),
            "seed footer is explicitly all FF");
-    auto duplicate = model.StartSynthetic();
+    auto duplicate = startSynthetic(model);
     expect(!duplicate && duplicate.error() == MapEditError::DraftExists, "new draft cannot replace existing draft");
     model.Reset();
     expect(!model.Document() && !model.CanUndo() && !model.CanRedo(), "discard resets bytes and history");
 
     auto       bytes    = syntheticEnvelope();
     const auto original = bytes;
-    expect(model.ImportBytes(bytes).has_value(), "import exact 1088-byte record through existing parser");
+    expect(importBytes(model, bytes).has_value(), "import exact 1088-byte record through existing parser");
     expect(!model.Synthetic(), "import provenance is distinct from synthetic seed");
     expect(std::ranges::equal(model.Document()->core, std::span(bytes).first(kMapCoreSize)), "import preserves all core bytes");
     expect(std::ranges::equal(model.Document()->footer, std::span(bytes).last(kMapFooterSize)), "import preserves every non-FF footer byte");
     bytes[0] = std::byte{ 0 };
     expect(model.Document()->core[0] == original[0] && model.Source()->core[0] == original[0], "draft and immutable source own input bytes");
     const auto snapshot    = *model.Document();
-    const auto replacement = model.ImportBytes(original);
+    const auto replacement = importBytes(model, original);
     expect(!replacement && replacement.error() == MapEditErrorMessage(MapEditError::DraftExists), "import replacement requires explicit discard");
     expect(sameDocument(*model.Document(), snapshot), "refused import retains exact draft");
 
     model.Reset();
-    const auto shortImport = model.ImportBytes(std::span(original).first(kMapCoreSize));
+    const auto shortImport = importBytes(model, std::span(original).first(kMapCoreSize));
     expect(!shortImport && shortImport.error() == MapDocumentErrorMessage(MapDocumentError::Truncated), "bare core reports canonical truncated error");
     std::array<std::byte, kMapEnvelopeSize + 1> oversized{};
-    const auto                                  longImport = model.ImportBytes(oversized);
+    const auto                                  longImport = importBytes(model, oversized);
     expect(!longImport && longImport.error() == MapDocumentErrorMessage(MapDocumentError::UnsupportedLength), "extra byte reports canonical unsupported length");
     expect(!model.Document(), "failed imports never start a draft");
 }
@@ -91,7 +116,7 @@ void testBrushMasksPreserveRawBitsAndFooter()
                                  MapBrushSettings{ MapBrush::StartMarker, 0, false } })
     {
         MapEditModel model;
-        expect(model.ImportBytes(bytes).has_value(), "brush fixture imports");
+        expect(importBytes(model, bytes).has_value(), "brush fixture imports");
         const auto before = *model.Document();
         const auto mask   = MapBrushMask(settings.tool);
         expect(model.BeginStroke(settings).has_value(), "begin masked brush stroke");
@@ -119,7 +144,7 @@ void testReplaceTiles()
 {
     MapEditModel model;
     expect(!model.ReplaceTiles({}) && model.ReplaceTiles({}).error() == MapEditError::NoDraft, "replacing needs a draft");
-    expect(model.StartSynthetic().has_value(), "start replace fixture");
+    expect(startSynthetic(model).has_value(), "start replace fixture");
     const auto initial = *model.Document();
     auto       tiles   = initial.core;
     tiles[5]           = std::byte{ 0x03 };
@@ -138,7 +163,7 @@ void testStrokeTransactionsAndHistory()
     MapEditModel model;
     const auto   missing = model.BeginStroke({ MapBrush::StartMarker });
     expect(!missing && missing.error() == MapEditError::NoDraft, "brush requires draft");
-    expect(model.StartSynthetic().has_value(), "start history fixture");
+    expect(startSynthetic(model).has_value(), "start history fixture");
     const auto initial = *model.Document();
     expect(model.BeginStroke({ MapBrush::StartMarker, 0, true }).has_value(), "begin explicit Set stroke");
     expect(model.Paint(0).value_or(false), "first Set changes byte");
@@ -161,7 +186,7 @@ void testStrokeTransactionsAndHistory()
     expect(model.Undo() && sameDocument(*model.Document(), initial), "divergent undo restores exact original envelope");
 
     model.Reset();
-    expect(model.StartSynthetic().has_value(), "start bounded history fixture");
+    expect(startSynthetic(model).has_value(), "start bounded history fixture");
     for (std::size_t stroke = 0; stroke < kMapUndoLimit + 5; ++stroke)
     {
         expect(model.BeginStroke({ MapBrush::StartMarker, 0, stroke % 2 == 0 }).has_value(), "begin bounded-history stroke");
@@ -178,7 +203,7 @@ void testStrokeTransactionsAndHistory()
 void testInvalidEditsKeepBytesAndSelection()
 {
     MapEditModel model;
-    expect(model.StartSynthetic().has_value(), "start invalid edit fixture");
+    expect(startSynthetic(model).has_value(), "start invalid edit fixture");
     expect(model.SelectTile(1023).has_value(), "select corner before invalid jump");
     const auto invalidTile = model.SelectTile(1024);
     expect(!invalidTile && invalidTile.error() == MapEditError::InvalidTile && model.SelectedTile() == 1023, "invalid jump preserves prior selection");
@@ -200,7 +225,7 @@ void testInvalidEditsKeepBytesAndSelection()
 void testCancelInterruptedStrokeRestoresImportedBytes()
 {
     MapEditModel model;
-    expect(model.ImportBytes(syntheticEnvelope()).has_value(), "import interrupted-stroke fixture");
+    expect(importBytes(model, syntheticEnvelope()).has_value(), "import interrupted-stroke fixture");
     const auto source = *model.Source();
     const bool marked = (std::to_integer<unsigned int>(source.core[0]) & 0x20U) != 0;
     expect(model.BeginStroke({ MapBrush::StartMarker, 0, !marked }).has_value(), "begin completed stroke before interruption");
@@ -211,12 +236,10 @@ void testCancelInterruptedStrokeRestoresImportedBytes()
     {
         expect(model.Paint(offset).has_value(), "interrupted stroke paints every imported tile");
     }
-    const auto paintedRevision = model.Revision();
     expect(model.CancelStroke(), "hidden editor or journey switch can cancel open stroke");
     expect(!model.StrokeActive(), "cancel releases stroke capture immediately");
     expect(sameDocument(*model.Document(), committed), "cancel restores every before byte including non-FF footer");
     expect(sameDocument(*model.Source(), source), "cancel preserves immutable imported bytes");
-    expect(model.Revision() > paintedRevision, "cancel invalidates results for temporary painted bytes");
     expect(!model.EndStroke(), "later mouse release cannot commit cancelled stroke");
     expect(model.Undo() && sameDocument(*model.Document(), source), "cancel preserves preceding undo transaction");
     expect(model.Redo() && sameDocument(*model.Document(), committed), "cancel preserves preceding redo transaction");
@@ -228,11 +251,10 @@ void testNoOpStrokeCancelPreservesRevision()
     MapEditorState   state;
     CancelMapEditorStroke(workspace, state);
     expect(!workspace.Map().edited && workspace.Map().revision == 0, "cancelling without a stroke leaves an untouched workspace clean");
-    expect(workspace.StartMapDraft("No-op cancellation").has_value() && state.model.StartSynthetic().has_value(), "start no-op cancellation fixture");
+    expect(workspace.StartMapDraft("No-op cancellation").has_value() && startSynthetic(state.model).has_value(), "start no-op cancellation fixture");
     expect(state.model.BeginStroke({ MapBrush::StartMarker }).has_value(), "begin preceding history stroke");
     expect(state.model.Paint(0).value_or(false) && state.model.EndStroke() && state.model.Undo(), "retain redo history before cancellation");
     const auto before        = *state.model.Document();
-    const auto modelRevision = state.model.Revision();
     const auto draftRevision = workspace.Map().revision;
     const auto edited        = workspace.Map().edited;
     for (const auto brush : { MapBrushSettings{ MapBrush::TerrainCode, 0 }, MapBrushSettings{ MapBrush::SelectTile } })
@@ -240,16 +262,16 @@ void testNoOpStrokeCancelPreservesRevision()
         expect(state.model.BeginStroke(brush).has_value(), "begin no-op brush stroke");
         expect(!state.model.Paint(31).value_or(true), "no-op brush changes no byte");
         CancelMapEditorStroke(workspace, state);
-        expect(!state.model.StrokeActive() && state.model.Revision() == modelRevision, "no-op cancel closes stroke without revising model");
+        expect(!state.model.StrokeActive(), "no-op cancel closes the stroke");
         expect(workspace.Map().revision == draftRevision && workspace.Map().edited == edited, "no-op cancel preserves draft revision and edited state");
         expect(sameDocument(*state.model.Document(), before) && !state.model.CanUndo() && state.model.CanRedo(), "no-op cancel preserves exact bytes and redo history");
     }
     expect(state.model.BeginStroke({ MapBrush::StartMarker }).has_value(), "begin empty stroke");
     CancelMapEditorStroke(workspace, state);
-    expect(!state.model.StrokeActive() && state.model.Revision() == modelRevision && workspace.Map().revision == draftRevision, "empty stroke cancellation changes neither revision");
+    expect(!state.model.StrokeActive() && workspace.Map().revision == draftRevision, "empty stroke cancellation does not change the draft revision");
     expect(state.model.BeginStroke({ MapBrush::StartMarker }).has_value() && state.model.Paint(31).value_or(false), "begin changed shell cancellation");
     CancelMapEditorStroke(workspace, state);
-    expect(sameDocument(*state.model.Document(), before) && state.model.Revision() > modelRevision && workspace.Map().revision > draftRevision, "changed cancellation restores bytes and invalidates both revisions");
+    expect(sameDocument(*state.model.Document(), before) && workspace.Map().revision > draftRevision, "changed cancellation restores bytes and invalidates the draft revision");
 }
 
 void testGridMinimapCornerAndLiveBytes()
@@ -259,7 +281,7 @@ void testGridMinimapCornerAndLiveBytes()
     expect(MapTileCoordinates(1023) == MapTilePosition{ 31, 31 }, "corner offset maps back to row and column 31");
     expect(!MapTileCoordinates(1024) && !MapTileOffset(32, 0) && !MapTileOffset(0, 32), "grid bounds exclude footer and alternate sizes");
     MapEditModel model;
-    expect(model.StartSynthetic().has_value(), "start live corner fixture");
+    expect(startSynthetic(model).has_value(), "start live corner fixture");
     for (const float cellSize : { 2.0F, 6.0F, 16.0F, 48.0F })
     {
         const auto gridCorner = MapTileAtPoint(31.5F * cellSize, 31.5F * cellSize, cellSize);
@@ -270,42 +292,17 @@ void testGridMinimapCornerAndLiveBytes()
     expect(MapTileAtPoint(2.5F * 16, 0.5F * 16, 16) == MapTileOffset(2, 0) && MapTileAtPoint(0.5F * 16, 2.5F * 16, 16) == MapTileOffset(0, 2), "game view puts file rows on x and file columns on y");
     expect(!MapTileAtPoint(-1, 0, 4) && !MapTileAtPoint(0, 0, 0), "hit test excludes hidden cells and zero scale");
     expect(!MapTileAtPoint(std::numeric_limits<float>::infinity(), 0, 4), "nonfinite pointer is refused");
-    const auto oldShade = MapTileShade(model.Document()->core[1023]);
     const auto oldColor = MapTilePaletteColor(model.Document()->core[1023]);
     expect(model.BeginStroke({ MapBrush::TerrainCode, 7 }).has_value(), "begin last-cell paint");
     expect(model.Paint(*MapTileAtPoint(31.5F * 16, 31.5F * 16, 16)).value_or(false), "paint last grid cell");
     const auto minimapOffset = *MapTileAtPoint(31.5F * 4, 31.5F * 4, 4);
     expect(model.Document()->core[minimapOffset] == std::byte{ 0x07 }, "minimap reads live byte before stroke commits");
-    expect(MapTileShade(model.Document()->core[minimapOffset]) != oldShade, "minimap numeric shade updates during stroke");
     expect(MapTilePaletteColor(model.Document()->core[minimapOffset]) != oldColor, "shared grid and minimap palette updates during a live stroke");
-    expect(MapTileShade(std::byte{ 0xFF }) == MapTileShade(std::byte{ 0x0F }), "unknown and flag bits imply no color semantics");
     expect(model.EndStroke() && model.Undo(), "undo corner stroke");
     expect(model.Document()->core[1023] == std::byte{ 0 } && model.SelectedTile() == 1023, "undo restores corner byte without rotating selection");
 }
 
-void testOrientationLabelPersists()
-{
-    MapEditModel model;
-    const auto   visible = [&model]()
-    {
-        expect(model.OrientationLabel() == "game view: file rows left to right, file columns top to bottom", "canvas and minimap label names the game view");
-    };
-    visible();
-    expect(model.ImportBytes(syntheticEnvelope()).has_value(), "import orientation fixture");
-    visible();
-    expect(model.BeginStroke({ MapBrush::TerrainCode, 3 }).has_value(), "begin orientation fixture stroke");
-    expect(model.Paint(1023).has_value(), "paint orientation fixture");
-    visible();
-    static_cast<void>(model.EndStroke());
-    static_cast<void>(model.Undo());
-    visible();
-    static_cast<void>(model.Redo());
-    visible();
-    model.Reset();
-    visible();
-}
-
-void testCategoricalPaletteAndBitBreakdown()
+void testCategoricalPalette()
 {
     const auto& palette = MapTilePalette();
     expect(palette.size() == 16, "palette covers all sixteen numeric codes");
@@ -318,24 +315,20 @@ void testCategoricalPaletteAndBitBreakdown()
         expect(MapTilePaletteColor(static_cast<std::byte>(code | 0xF0U)) == palette[code], "high-bit overlays preserve the categorical base color");
     }
     expect(MapTilePaletteColor(std::byte{ 0x30 }) == palette[0], "raw bits retain a visible category zero");
-    expect(FormatMapTileBits(std::byte{ 0x37 }) == "Bits 0-3: 0x7\nSet bits: 0, 1, 2, 4, 5\nraw bit 0x10: set\nraw bit 0x20: set\nFlag 0x40: clear\nFlag 0x80: clear", "0x37 lists its exact raw and accepted bits");
-    expect(FormatMapTileBits(std::byte{ 0xF5 }) == "Bits 0-3: 0x5\nSet bits: 0, 2, 4, 5, 6, 7\nraw bit 0x10: set\nraw bit 0x20: set\nFlag 0x40: set\nFlag 0x80: set", "0xF5 lists its exact raw and accepted bits");
 }
 
-void testNoWriterPathAndIndependentWorkspace()
+void testNoWriterPath()
 {
     CreatorWorkspace workspace;
     MapEditModel     model;
-    expect(workspace.StartMapDraft("Synthetic import").has_value() && model.ImportBytes(syntheticEnvelope()).has_value(), "start M1 without output");
+    expect(workspace.StartMapDraft("Synthetic import").has_value() && importBytes(model, syntheticEnvelope()).has_value(), "start M1 without output");
     expect(workspace.SelectMapStep(MapStep::EditGrid).has_value(), "continue to M2");
-    workspace.SetInspection(InspectionSelection{ 123, 7, 4 });
     const auto source = *model.Source();
     expect(model.BeginStroke({ MapBrush::StartMarker }).has_value(), "begin M2 brush");
     expect(model.Paint(1023).has_value() && model.EndStroke(), "edit M2 bytes");
     expect(workspace.ReviseMap().has_value(), "edit invalidates artifact readiness");
     expect(workspace.SelectMapTile(1023).has_value(), "share selected tile with journey state");
     expect(model.SelectedTile() == 1023 && workspace.Map().selectedTile == 1023, "the model and draft share the selected tile");
-    expect(workspace.Inspection() == InspectionSelection{ 123, 7, 4 }, "painting leaves independent inspection identity unchanged");
     expect(sameDocument(*model.Source(), source), "M1 and M2 leave immutable source bytes exact");
     expect(workspace.Map().readiness.ready == 0, "painting cannot mark writer/read-back ready");
     expect(std::ranges::none_of(workspace.Map().artifacts, [](const auto& artifact)
@@ -348,7 +341,6 @@ void testNoWriterPathAndIndependentWorkspace()
     expect(workspace.ConfirmDiscard().has_value(), "explicit discard resets the map draft");
     model.Reset();
     expect(!model.Document() && !model.Source(), "discard releases imported snapshot and editable bytes");
-    expect(workspace.Inspection() == InspectionSelection{ 123, 7, 4 }, "discard preserves independent inspection");
 }
 
 void testNativeCoordinatesAndTerrainNames()
@@ -372,7 +364,6 @@ void testNativeCoordinatesAndTerrainNames()
     {
         expect(!MapTerrainInferredName(static_cast<std::uint8_t>(code)), "only codes 1 and 7 carry inferred names");
     }
-    expect(kMapTerrainNameSource == "names from Research terrain discriminator" && kMapTileEvidenceLabel == "static version 1.3 evidence", "captions retain source and static image scope");
 }
 
 void testStructuredBitDescriptions()
@@ -521,9 +512,8 @@ int main()
     testCancelInterruptedStrokeRestoresImportedBytes();
     testNoOpStrokeCancelPreservesRevision();
     testGridMinimapCornerAndLiveBytes();
-    testOrientationLabelPersists();
-    testCategoricalPaletteAndBitBreakdown();
-    testNoWriterPathAndIndependentWorkspace();
+    testCategoricalPalette();
+    testNoWriterPath();
     testNativeCoordinatesAndTerrainNames();
     testStructuredBitDescriptions();
     testDraftWarnings();

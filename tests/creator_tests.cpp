@@ -43,8 +43,6 @@ void expectMissing(const CreatorTransition& result, CreatorPrerequisite prerequi
 void testStartupState()
 {
     const CreatorWorkspace workspace;
-    expect(!workspace.InspectionVisible(), "startup collapses inspection");
-    expect(!workspace.Inspection(), "startup has no inspection reference");
     expect(workspace.Map().step == MapStep::Start && !workspace.Map().started && !workspace.Map().edited, "map starts at M1 without a draft");
     expect(workspace.Map().readiness.ready == 0 && workspace.Map().readiness.required == 6, "map readiness count is available before starting");
     expect(!workspace.PendingDiscard(), "startup has no discard prompt");
@@ -99,9 +97,6 @@ void testDiscardRequiresConfirmation()
     expectPass(workspace.StartMapDraft("keep map"), "start map before discard");
     expectPass(workspace.SelectMapStep(MapStep::Scenario), "retain map step");
     expectPass(workspace.SelectMapTile(71), "retain map selection");
-    const InspectionSelection reference{ 42, 7, 3 };
-    workspace.SetInspection(reference);
-    workspace.SetInspectionVisible(true);
     const auto mapRevision = workspace.Map().revision;
     expectMissing(workspace.ConfirmDiscard(), CreatorPrerequisite::DiscardConfirmation, "direct discard is refused");
     expectMissing(workspace.StartMapDraft("replacement"), CreatorPrerequisite::DiscardConfirmation, "new map cannot replace an existing draft");
@@ -114,33 +109,12 @@ void testDiscardRequiresConfirmation()
     expectPass(workspace.ConfirmDiscard(), "confirm map discard");
     expect(!workspace.Map().started && workspace.Map().identity.empty() && !workspace.Map().selectedTile && workspace.Map().readiness.ready == 0, "map discard clears map identity, selection and readiness");
     expect(workspace.Map().step == MapStep::Start && workspace.Map().revision > mapRevision, "map discard resets step without reusing old revisions");
-    expect(workspace.Inspection() == reference && workspace.InspectionVisible(), "map discard preserves reference identity and visibility");
 
     expectPass(workspace.StartMapDraft("new map"), "new map starts after confirmed discard");
     workspace.RequestDiscard();
     expectPass(workspace.ReviseMap(), "edit map after discard prompt");
     expectMissing(workspace.ConfirmDiscard(), CreatorPrerequisite::CurrentRevision, "map confirmation captures a specific revision");
     expect(workspace.Map().started, "stale map confirmation preserves new edits");
-}
-
-void testInspectionIsIndependent()
-{
-    CreatorWorkspace workspace;
-    expectPass(workspace.StartMapDraft("independent map"), "start map while inspecting");
-    expectPass(workspace.SelectMapStep(MapStep::Review), "retain map review while inspecting");
-    const auto                mapRevision = workspace.Map().revision;
-    const InspectionSelection first{ 10, 2, 1 };
-    const InspectionSelection second{ 20, 9, 4 };
-    workspace.SetInspection(first);
-    workspace.SetInspectionVisible(true);
-    expect(workspace.Inspection() == first && workspace.InspectionVisible(), "reference and visibility are held independently");
-    workspace.SetInspectionVisible(false);
-    expect(workspace.Inspection() == first, "collapse retains reference selection");
-    workspace.SetInspectionVisible(true);
-    workspace.SetInspection(second);
-    expect(workspace.Map().revision == mapRevision && workspace.Map().step == MapStep::Review, "reference selection does not replace map state");
-    workspace.SetInspection(std::nullopt);
-    expect(workspace.Map().started, "closing reference preserves the authoring draft");
 }
 
 } // namespace
@@ -151,7 +125,6 @@ int main()
     testInvalidTransitionsNamePrerequisites();
     testMapReadinessIsRevisionBound();
     testDiscardRequiresConfirmation();
-    testInspectionIsIndependent();
     if (failures != 0)
     {
         std::cerr << failures << " creator test(s) failed\n";

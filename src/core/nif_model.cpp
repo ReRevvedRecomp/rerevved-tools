@@ -289,14 +289,6 @@ std::expected<NifModel, NifModelError> AssembleNifModel(const NifDocument& docum
                 }
             }
             mesh.worldTransform = *worldTransform;
-            for (const auto property : shape.object.properties)
-            {
-                if (property != kNullReference &&
-                    blockHasType(document, property, "NiMaterialProperty"))
-                {
-                    mesh.materialPropertyBlocks.push_back(property);
-                }
-            }
             model.meshes.push_back(std::move(mesh));
         }
     }

@@ -3,7 +3,6 @@
 #include "inspect/dds_viewer.h"
 #include "inspect/document_workspace.h"
 #include "inspect/sources_pane.h"
-#include "map/creator_workspace.h"
 
 #include <array>
 #include <cstdint>
@@ -26,7 +25,6 @@ public:
     [[nodiscard]] const std::string&                   Status() const noexcept;
     [[nodiscard]] const DocumentWorkspace&             Workspace() const noexcept;
     [[nodiscard]] DocumentWorkspace&                   Workspace() noexcept;
-    [[nodiscard]] std::optional<InspectionSelection>   Selection() const noexcept;
     [[nodiscard]] std::optional<std::filesystem::path> SourcesRoot() const;
     void                                               SelectDocument(std::uint64_t id);
     void                                               CloseDocument(std::uint64_t id);

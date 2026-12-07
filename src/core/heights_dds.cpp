@@ -1,7 +1,5 @@
 #include "heights_dds.h"
 
-#include "dds_writer.h"
-
 #include <algorithm>
 #include <array>
 #include <span>
@@ -40,26 +38,6 @@ constexpr std::array<std::byte, 128> kHeader = []
     return bytes;
 }();
 
-Error publicationError(DdsWriteError error)
-{
-    switch (error)
-    {
-        case DdsWriteError::DestinationExists:
-            return Error::DestinationExists;
-        case DdsWriteError::OpenFailed:
-            return Error::OpenFailed;
-        case DdsWriteError::WriteFailed:
-            return Error::WriteFailed;
-        case DdsWriteError::FinalizationFailed:
-            return Error::FinalizationFailed;
-        case DdsWriteError::ReadBackFailed:
-        case DdsWriteError::UnsupportedContract:
-        case DdsWriteError::ContractMismatch:
-            return Error::ReadBackFailed;
-    }
-    return Error::ReadBackFailed;
-}
-
 } // namespace
 
 std::string_view HeightsDdsErrorMessage(HeightsDdsError error)
@@ -72,16 +50,6 @@ std::string_view HeightsDdsErrorMessage(HeightsDdsError error)
             return "Heights DDS length is not 128 + 512 x 512 x 2 bytes.";
         case Error::HeaderMismatch:
             return "Heights DDS header differs from the retail 512 x 512 16 bit layout.";
-        case Error::DestinationExists:
-            return DdsWriteErrorMessage(DdsWriteError::DestinationExists);
-        case Error::OpenFailed:
-            return DdsWriteErrorMessage(DdsWriteError::OpenFailed);
-        case Error::WriteFailed:
-            return DdsWriteErrorMessage(DdsWriteError::WriteFailed);
-        case Error::FinalizationFailed:
-            return DdsWriteErrorMessage(DdsWriteError::FinalizationFailed);
-        case Error::ReadBackFailed:
-            return "Heights DDS readback did not match the samples.";
     }
     return "Unknown heights DDS error.";
 }
@@ -123,26 +91,6 @@ ParseHeightsDds(std::span<const std::byte> bytes)
                                                 (std::to_integer<unsigned>(payload[i * 2 + 1]) << 8));
     }
     return samples;
-}
-
-std::expected<void, HeightsDdsError>
-WriteHeightsDds(std::span<const std::uint16_t> samples, const std::filesystem::path& destination)
-{
-    const auto bytes = EncodeHeightsDds(samples);
-    if (!bytes)
-    {
-        return std::unexpected(bytes.error());
-    }
-    const auto published = detail::PublishDds(*bytes, destination, [&](std::span<const std::byte> readBack)
-                                              {
-                                                  const auto parsed = ParseHeightsDds(readBack);
-                                                  return parsed && std::ranges::equal(*parsed, samples);
-                                              });
-    if (!published)
-    {
-        return std::unexpected(publicationError(published.error()));
-    }
-    return {};
 }
 
 } // namespace rerevved::tools

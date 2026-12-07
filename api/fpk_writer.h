@@ -3,7 +3,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
-#include <filesystem>
 #include <span>
 #include <string>
 #include <string_view>
@@ -31,11 +30,6 @@ enum class FpkWriteError
     DuplicateName,
     LookupCollision,
     SizeOverflow,
-    DestinationExists,
-    OpenFailed,
-    WriteFailed,
-    FinalizationFailed,
-    ReadBackFailed,
 };
 
 // Allows size preflight without allocating names or payloads.
@@ -60,9 +54,5 @@ CalculateFpkArchiveLayout(std::span<const FpkEntrySize> entries);
 // Preserves caller entry order and emits contiguous, unaligned payloads.
 [[nodiscard]] std::expected<std::vector<std::byte>, FpkWriteError>
 EncodeFpkArchive(const FpkArchive& archive);
-
-// Uses the parser to verify a temporary sibling before publishing a new hard link.
-[[nodiscard]] std::expected<void, FpkWriteError>
-WriteFpkArchive(const FpkArchive& archive, const std::filesystem::path& destination);
 
 } // namespace rerevved::tools

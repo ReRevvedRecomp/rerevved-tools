@@ -3,12 +3,8 @@
 
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cstdint>
-#include <filesystem>
-#include <fstream>
 #include <iostream>
-#include <iterator>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -51,7 +47,6 @@ Rgba8Image quadrants(std::uint32_t side)
     image.width           = side;
     image.height          = side;
     image.hasAlphaChannel = true;
-    image.sourceLayout    = PngSourceLayout{ 6, 8 };
     image.rgba8.resize(std::size_t(side) * side * 4);
     constexpr std::array<std::array<std::uint8_t, 3>, 4> kColors{ { { 255, 0, 0 }, { 0, 255, 0 }, { 0, 0, 255 }, { 255, 255, 255 } } };
     for (std::uint32_t y = 0; y < side; ++y)
@@ -143,44 +138,13 @@ void testRejections()
     }
 }
 
-void testFileWriting(const std::filesystem::path& scratch)
-{
-    const auto      root = scratch / ("rerevved-tools-terrain-dds-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-    std::error_code error;
-    const auto      created = std::filesystem::create_directory(root, error);
-    expect(created && !error, "create fresh terrain test directory");
-    if (!created || error)
-    {
-        return;
-    }
-    const auto role        = TerrainTexture::MountainHillBlends;
-    const auto bytes       = *EncodeTerrainDds(role, quadrants(2048));
-    const auto destination = root / "MapA_MountainHill_Blends.dds";
-    expect(WriteTerrainDds(role, bytes, destination).has_value(), "publish verified blends file");
-    {
-        std::ifstream          input(destination, std::ios::binary);
-        std::vector<std::byte> read(bytes.size() + 1);
-        input.read(reinterpret_cast<char*>(read.data()), static_cast<std::streamsize>(read.size()));
-        read.resize(static_cast<std::size_t>(input.gcount()));
-        expect(read == bytes, "published bytes equal the encoder output");
-    }
-    expect(std::distance(std::filesystem::directory_iterator(root), std::filesystem::directory_iterator()) == 1, "publication leaves only the destination");
-    expectError(WriteTerrainDds(role, bytes, destination), Error::DestinationExists, "existing blends file is not replaced");
-    expectError(WriteTerrainDds(role, bytes, root / "missing" / "MapA_MountainHill_Blends.dds"), Error::OpenFailed, "missing parent fails open");
-    expectError(WriteTerrainDds(TerrainTexture::Lightmap, bytes, root / "invalid.dds"), Error::LengthMismatch, "validation precedes output");
-    expect(!std::filesystem::exists(root / "invalid.dds"), "rejected input leaves no file");
-    expect(std::filesystem::remove(destination, error) && std::filesystem::remove(root, error), "remove exactly the synthetic terrain file and directory");
-}
-
 } // namespace
 
-int main(int argc, char** argv)
+int main()
 {
-    const auto scratch = argc == 3 && std::string_view(argv[1]) == "--scratch-root" ? std::filesystem::path(argv[2]) : std::filesystem::temp_directory_path();
     testEncoding(TerrainTexture::MountainHillBlends, 2048, 2097280);
     testEncoding(TerrainTexture::Lightmap, 4096, 8388736);
     testRejections();
-    testFileWriting(scratch);
     if (failures != 0)
     {
         std::cerr << failures << " terrain DDS test(s) failed.\n";

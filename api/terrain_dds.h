@@ -5,7 +5,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
-#include <filesystem>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -30,11 +29,6 @@ enum class TerrainDdsError
     EncodeFailed,
     LengthMismatch,
     HeaderMismatch,
-    DestinationExists,
-    OpenFailed,
-    WriteFailed,
-    FinalizationFailed,
-    ReadBackFailed,
 };
 
 [[nodiscard]] std::string_view TerrainDdsErrorMessage(TerrainDdsError error);
@@ -50,9 +44,5 @@ EncodeTerrainDds(TerrainTexture role, const Rgba8Image& image);
 // Accepts the role's length and the header most shipped files use.
 [[nodiscard]] std::expected<std::span<const std::byte>, TerrainDdsError>
 ParseTerrainDds(TerrainTexture role, std::span<const std::byte> bytes);
-
-// Publishes encoded bytes without overwriting, verifying them by readback.
-[[nodiscard]] std::expected<void, TerrainDdsError>
-WriteTerrainDds(TerrainTexture role, std::span<const std::byte> bytes, const std::filesystem::path& destination);
 
 } // namespace rerevved::tools

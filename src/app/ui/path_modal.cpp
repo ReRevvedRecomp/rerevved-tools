@@ -2,15 +2,12 @@
 
 #include <imgui.h>
 
-#include <filesystem>
-
 namespace rerevved::tools
 {
 
-void OpenPathModal(PathModalState& state, PathModalKind kind, TextureSourceKind sourceKind)
+void OpenPathModal(PathModalState& state, PathModalKind kind)
 {
-    state.kind       = kind;
-    state.sourceKind = sourceKind;
+    state.kind = kind;
     state.diagnostic.clear();
     state.requested      = true;
     state.closeRequested = false;
@@ -36,30 +33,16 @@ PathModalAction DrawPathModal(PathModalState& state)
         ImGui::EndPopup();
         return PathModalAction::None;
     }
-    const bool source  = state.kind == PathModalKind::TextureSource;
     const bool archive = state.kind == PathModalKind::ArchiveFile;
-    ImGui::TextWrapped("%s", source ? "Import an immutable source from your external editor." : (archive ? "Enter the path of an FPK archive. It is only read." : "Choose an existing output parent. The pack ID names a new child directory."));
-    if (source)
-    {
-        if (ImGui::RadioButton("PNG source", state.sourceKind == TextureSourceKind::Png))
-        {
-            state.sourceKind = TextureSourceKind::Png;
-        }
-        if (ImGui::RadioButton("DDS source", state.sourceKind == TextureSourceKind::Dds))
-        {
-            state.sourceKind = TextureSourceKind::Dds;
-        }
-        const auto extension = std::filesystem::path(state.path.data()).extension().string();
-        ImGui::TextWrapped("Extension hint: %s. The selected source kind controls parsing.", extension.empty() ? "none" : extension.c_str());
-    }
+    ImGui::TextWrapped("%s", archive ? "Enter the path of an FPK archive. It is only read." : "Choose an existing output parent. The pack ID names a new child directory.");
     ImGui::SetNextItemWidth(-1);
-    const bool enter = ImGui::InputText(source ? "Source path" : (archive ? "Archive path" : "Output parent path"), state.path.data(), state.path.size(), ImGuiInputTextFlags_EnterReturnsTrue);
+    const bool enter = ImGui::InputText(archive ? "Archive path" : "Output parent path", state.path.data(), state.path.size(), ImGuiInputTextFlags_EnterReturnsTrue);
     if (!state.diagnostic.empty())
     {
         ImGui::TextWrapped("%s", state.diagnostic.c_str());
     }
     PathModalAction action = PathModalAction::None;
-    if (ImGui::Button(source ? "Import Source" : (archive ? "Open Archive" : "Use Output Parent")) || enter)
+    if (ImGui::Button(archive ? "Open Archive" : "Use Output Parent") || enter)
     {
         if (state.path[0] == '\0')
         {

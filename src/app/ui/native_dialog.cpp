@@ -5,7 +5,6 @@
 #define NOMINMAX
 #endif
 #include <Windows.h>
-#include <shellapi.h>
 #include <shobjidl.h>
 #endif
 
@@ -149,12 +148,6 @@ NativeDialogResult SaveFileDialog(const wchar_t* title, std::span<const FileDial
     }
     return present(dialog.value, title, filters, FOS_OVERWRITEPROMPT);
 }
-
-bool RevealInFileManager(const std::filesystem::path& path)
-{
-    const auto result = ShellExecuteW(nullptr, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-    return reinterpret_cast<INT_PTR>(result) > 32;
-}
 #else
 NativeDialogResult OpenFileDialog(const wchar_t*, std::span<const FileDialogFilter>)
 {
@@ -169,11 +162,6 @@ NativeDialogResult PickFolderDialog(const wchar_t*)
 NativeDialogResult SaveFileDialog(const wchar_t*, std::span<const FileDialogFilter>, const std::filesystem::path&)
 {
     return std::unexpected(NativeDialogError::Unsupported);
-}
-
-bool RevealInFileManager(const std::filesystem::path&)
-{
-    return false;
 }
 #endif
 

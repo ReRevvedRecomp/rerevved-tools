@@ -40,9 +40,7 @@ void InfoMarker(std::string_view text);
 bool PrimaryButton(const char* icon, const char* label, bool enabled = true, std::string_view disabledReason = {}, float width = 0.0F);
 bool SecondaryButton(const char* icon, const char* label, bool enabled = true, std::string_view disabledReason = {}, float width = 0.0F);
 bool GhostButton(const char* icon, const char* label, bool enabled = true);
-bool DangerButton(const char* icon, const char* label);
 bool IconButton(const char* id, const char* icon, std::string_view tooltip, bool active = false, bool enabled = true);
-void SameLineIfFits(const char* icon, const char* label);
 
 void Chip(Tone tone, std::string_view label, std::string_view tooltip = {}, const char* icon = nullptr);
 

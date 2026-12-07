@@ -50,11 +50,6 @@ ImVec4 ToVec4(ImU32 color)
     return ImGui::ColorConvertU32ToFloat4(color);
 }
 
-ImFont* RegularFont()
-{
-    return regular;
-}
-
 ImFont* StrongFont()
 {
     return strong;

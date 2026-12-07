@@ -1,7 +1,5 @@
 #pragma once
 
-#include "texture_import.h"
-
 #include <array>
 #include <string>
 
@@ -10,7 +8,6 @@ namespace rerevved::tools
 
 enum class PathModalKind
 {
-    TextureSource,
     OutputParent,
     ArchiveFile,
 };
@@ -24,15 +21,14 @@ enum class PathModalAction
 
 struct PathModalState
 {
-    PathModalKind          kind       = PathModalKind::TextureSource;
-    TextureSourceKind      sourceKind = TextureSourceKind::Png;
+    PathModalKind          kind = PathModalKind::OutputParent;
     std::array<char, 4096> path{};
     std::string            diagnostic;
     bool                   requested      = false;
     bool                   closeRequested = false;
 };
 
-void                          OpenPathModal(PathModalState& state, PathModalKind kind, TextureSourceKind sourceKind = TextureSourceKind::Png);
+void                          OpenPathModal(PathModalState& state, PathModalKind kind);
 [[nodiscard]] PathModalAction DrawPathModal(PathModalState& state);
 void                          ClosePathModal(PathModalState& state);
 
