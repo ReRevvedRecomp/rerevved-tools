@@ -6,6 +6,8 @@ game files.
 ## Create and inspect content
 
 - [Getting started](getting-started.md) - How do I start and choose a task?
+- [Create a custom civilization](custom-civilizations.md) - How do I check
+  a package, add a leader and try it in ReRevved?
 - [User guide](user-guide.md) - How do I draft a map and scenario, or use
   inspection references?
 - [Configuration and files](configuration.md) - What is saved, and where do my
@@ -21,6 +23,8 @@ game files.
 
 ## Integrate or extend
 
+- [Check a leader rig](leader-rig.md) - How do I find sleeve collapse and
+  missing weighted bones in a Blender project?
 - [Architecture](architecture.md) - Which layer owns each operation and its
   state?
 - [File format support](file-formats.md) - Which layouts are accepted, and what
@@ -31,6 +35,8 @@ game files.
 - [Pull requests](development.md#pull-requests) - What belongs in a focused
   contribution?
 - [Style guide](style-guide.md) - Which source and test conventions apply?
+- [Custom civilization workflow](ai_agents/custom-civilizations.md) - How do I
+  build, diagnose and verify a complete animated leader?
 - [Guidance for coding agents](ai_agents/README.md) - What must assisted work
   preserve and verify?
 - [Comments and prose](ai_agents/comments-and-prose.md) - What belongs in a

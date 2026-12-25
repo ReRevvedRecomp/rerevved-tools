@@ -14,9 +14,12 @@ adaptations are vendored in the source tree.
 | [GLFW](https://github.com/glfw/glfw) | `a74efa0d5628b74adc0426af4c5710e287fa7c2c` | [zlib/libpng](GLFW-LICENSE.md) |
 | [dr_libs](https://github.com/mackron/dr_libs) | `5690d4671d7ad07ae6021756d7222eb159745f06` | [Public domain or MIT-0](dr_libs-LICENSE.txt) |
 | [stb_image and stb_dxt](https://github.com/nothings/stb) | `013ac3beddff3dbffafd5177e7972067cd2b5083` | [MIT or public domain](stb-LICENSE.txt) |
+| [cgltf](https://github.com/jkuhlmann/cgltf) | `360db1a95480fe102ae9c69b27c5d101167ff5ba` | [MIT](cgltf-LICENSE.txt) |
+| [jsmn](https://github.com/zserge/jsmn) JSON tokenizer, compiled into cgltf | license from `25647e692c7906b96ffd2b05ca54c097948e879c`; code is the copy inside cgltf | [MIT](jsmn-LICENSE.txt) |
 | [toml++](https://github.com/marzer/tomlplusplus) | `30172438cee64926dc41fdd9c11fb3ba5b2ba9de` | [MIT](tomlplusplus-LICENSE.txt) |
 | [Inter](https://github.com/rsms/inter) font | release `v4.0` | [SIL Open Font License 1.1](Inter-OFL.txt) |
 | [Lucide](https://github.com/lucide-icons/lucide) icon font | `lucide-static` `0.460.0` | [ISC](Lucide-LICENSE.txt) |
 
-The license files are copied verbatim from those pinned revisions. The Inter
-and Lucide fonts are embedded in the executable.
+The license files are copied verbatim from those pinned revisions. cgltf.h
+carries no jsmn notice, so jsmn's comes from the jsmn repository. The Inter and Lucide fonts are embedded in the
+executable.

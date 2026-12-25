@@ -1,4 +1,5 @@
 #include "asset_pack_writer.h"
+#include "publish_folder.h"
 
 #include <algorithm>
 #include <atomic>
@@ -840,7 +841,9 @@ bool removeStaging(const std::filesystem::path& path)
     return !error;
 }
 
-std::expected<void, AssetPackError> publish(const std::filesystem::path& source, const std::filesystem::path& destination)
+} // namespace
+
+std::expected<void, AssetPackError> PublishNewFolder(const std::filesystem::path& source, const std::filesystem::path& destination)
 {
 #ifdef _WIN32
     if (MoveFileExW(source.c_str(), destination.c_str(), 0) != 0)
@@ -867,8 +870,6 @@ std::expected<void, AssetPackError> publish(const std::filesystem::path& source,
     return std::unexpected(AssetPackError::PublishFailed);
 #endif
 }
-
-} // namespace
 
 std::vector<AssetPackViolation> ValidateAssetPack(const std::filesystem::path& packDirectory)
 {
@@ -1193,7 +1194,7 @@ std::expected<void, AssetPackError> WriteAssetPack(const AssetPackDescription&  
             return fail(AssetPackError::ReadBackMismatch);
         }
     }
-    const auto published = publish(stagedPack, destination);
+    const auto published = PublishNewFolder(stagedPack, destination);
     if (!published)
     {
         return fail(published.error());

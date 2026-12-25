@@ -25,6 +25,14 @@ FetchContent_Declare(
     GIT_REPOSITORY https://github.com/nothings/stb.git
     GIT_TAG 013ac3beddff3dbffafd5177e7972067cd2b5083
 )
+# Header only. SOURCE_SUBDIR names a folder without a CMake project, so the
+# dependency's own build files are not used.
+FetchContent_Declare(
+    cgltf
+    GIT_REPOSITORY https://github.com/jkuhlmann/cgltf.git
+    GIT_TAG 360db1a95480fe102ae9c69b27c5d101167ff5ba
+    SOURCE_SUBDIR include
+)
 FetchContent_Declare(
     inter
     URL https://github.com/rsms/inter/releases/download/v4.0/Inter-4.0.zip
@@ -35,12 +43,11 @@ FetchContent_Declare(
     URL https://registry.npmjs.org/lucide-static/-/lucide-static-0.460.0.tgz
     URL_HASH SHA256=24ec818481591e6795c48cd5d8466d1632c02050aa317801c207f91de9747ae4
 )
-# Header only. Its own CMake project is not used, so SOURCE_SUBDIR names a
-# folder without one.
+# Header only, like cgltf.
 FetchContent_Declare(
     tomlplusplus
     GIT_REPOSITORY https://github.com/marzer/tomlplusplus.git
     GIT_TAG 30172438cee64926dc41fdd9c11fb3ba5b2ba9de
     SOURCE_SUBDIR include
 )
-FetchContent_MakeAvailable(glfw imgui dr_libs stb inter lucide tomlplusplus)
+FetchContent_MakeAvailable(glfw imgui dr_libs stb cgltf inter lucide tomlplusplus)

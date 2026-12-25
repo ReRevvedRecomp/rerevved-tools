@@ -64,6 +64,9 @@ target_include_directories(rerevved_tools_stb_image SYSTEM PRIVATE ${stb_SOURCE_
 add_library(rerevved_tools_stb_image_write STATIC src/third_party/stb_image_write.cpp)
 target_include_directories(rerevved_tools_stb_image_write SYSTEM PUBLIC ${stb_SOURCE_DIR})
 
+add_library(rerevved_tools_cgltf STATIC src/third_party/cgltf.cpp)
+target_include_directories(rerevved_tools_cgltf SYSTEM PRIVATE ${cgltf_SOURCE_DIR})
+
 add_library(rerevved_tools_core STATIC
     src/core/asset_manifest.cpp
     src/core/asset_pack_writer.cpp
@@ -71,6 +74,7 @@ add_library(rerevved_tools_core STATIC
     src/core/dds_document.cpp
     src/core/fpk_table.cpp
     src/core/dds_metadata.cpp
+    src/core/figure_gr2.cpp
     src/core/file_inspection.cpp
     src/core/file_kind.cpp
     src/core/fpk_document.cpp
@@ -78,11 +82,13 @@ add_library(rerevved_tools_core STATIC
     src/core/fpk_index.cpp
     src/core/fpk_writer.cpp
     src/core/gfx_document.cpp
+    src/core/gltf_figure.cpp
     src/core/gr2_document.cpp
     src/core/gr2_image.cpp
     src/core/gr2_pose.cpp
     src/core/gr2_writer.cpp
     src/core/heights_dds.cpp
+    src/core/leader_figure.cpp
     src/core/leader_library.cpp
     src/core/map_document.cpp
     src/core/mp3_document.cpp
@@ -98,9 +104,9 @@ add_library(rerevved_tools_core STATIC
     src/core/xbox_texture.cpp
 )
 target_include_directories(rerevved_tools_core PUBLIC api)
-target_include_directories(rerevved_tools_core SYSTEM PRIVATE ${dr_libs_SOURCE_DIR} ${stb_SOURCE_DIR})
+target_include_directories(rerevved_tools_core SYSTEM PRIVATE ${dr_libs_SOURCE_DIR} ${stb_SOURCE_DIR} ${cgltf_SOURCE_DIR})
 target_include_directories(rerevved_tools_core SYSTEM PRIVATE ${tomlplusplus_SOURCE_DIR}/include)
-target_link_libraries(rerevved_tools_core PRIVATE rerevved_tools_dr_mp3 rerevved_tools_stb_dxt rerevved_tools_stb_image rerevved_tools_stb_image_write)
+target_link_libraries(rerevved_tools_core PRIVATE rerevved_tools_cgltf rerevved_tools_dr_mp3 rerevved_tools_stb_dxt rerevved_tools_stb_image rerevved_tools_stb_image_write)
 
 # The civilization limits table is compiled in as text.
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS res/civilization_limits.toml)

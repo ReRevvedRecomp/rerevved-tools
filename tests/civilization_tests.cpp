@@ -167,7 +167,7 @@ constexpr std::string_view kLimits = "table_version = 1\n"
                                      "music_short = \"music_short.mp3\"\n"
                                      "[images]\n"
                                      "small_side = 128\n"
-                                     "large_height = 304\n"
+                                     "large_height = 348\n"
                                      "large_max_width = 512\n"
                                      "[music]\n"
                                      "size_limit = 71136\n";
@@ -217,7 +217,7 @@ void testLimits()
     const auto& limits = ShippedCivilizationLimits();
     expect(limits.forbiddenCharacters == "@%" && limits.nameLimit == 63 && limits.lineLimit == 120 && limits.eraBonusLimit == 80 && limits.cityCount == 16,
            "the built-in table holds the text limits");
-    expect(limits.fileSizeLimit == 1048576 && limits.smallImageSide == 128 && limits.largeImageHeight == 304 && limits.largeImageMaxWidth == 512,
+    expect(limits.fileSizeLimit == 1048576 && limits.smallImageSide == 128 && limits.largeImageHeight == 348 && limits.largeImageMaxWidth == 512,
            "the built-in table holds the file and image limits");
     expect(limits.imageFiles[0] == "icon.dds" && limits.imageFiles[1] == "leader.dds" && limits.imageFiles[2] == "leader_large.dds", "the built-in table names the three images");
     expect(limits.musicSizeLimit == 71136 && limits.musicFiles[0] == "music.mp3" && limits.musicFiles[1] == "music_short.mp3", "the built-in table holds the music limit and files");
@@ -229,7 +229,7 @@ void testLimits()
     const auto newer = ParseCivilizationLimits(text);
     expect(!newer && newer.error() == "The limits table is not table_version 1.", "a table of another version is refused");
     text = kLimits;
-    text.erase(text.find("large_height = 304\n"), 19);
+    text.erase(text.find("large_height = 348\n"), 19);
     const auto partial = ParseCivilizationLimits(text);
     expect(!partial && partial.error() == "The limits table's [images] large_height is missing.", "a table without a limit is refused, naming it");
     text = kLimits;
@@ -237,7 +237,7 @@ void testLimits()
     const auto noMusic = ParseCivilizationLimits(text);
     expect(!noMusic && noMusic.error() == "The limits table's [music] size_limit is missing.", "a table without the music limit is refused, naming it");
     text = kLimits;
-    text.replace(text.find("large_height = 304"), 18, "large_height = 0");
+    text.replace(text.find("large_height = 348"), 18, "large_height = 0");
     const auto outOfRange = ParseCivilizationLimits(text);
     expect(!outOfRange && outOfRange.error() == "The limits table's [images] large_height is out of range.", "a limit out of range is named");
 
@@ -270,7 +270,7 @@ void testCommands(const std::filesystem::path& scratch)
                made.out == "{\"id\":\"northmen\",\"folder\":\"northmen\",\"files\":[\"mod.toml\",\"civilization.toml\"],\"missingImages\":[\n"
                            "{\"slot\":\"icon\",\"file\":\"icon.dds\",\"width\":128,\"height\":128},\n"
                            "{\"slot\":\"leader\",\"file\":\"leader.dds\",\"width\":128,\"height\":128},\n"
-                           "{\"slot\":\"leader-large\",\"file\":\"leader_large.dds\",\"height\":304,\"maximumWidth\":512}\n"
+                           "{\"slot\":\"leader-large\",\"file\":\"leader_large.dds\",\"height\":348,\"maximumWidth\":512}\n"
                            "]}\n",
            "new writes a package and lists the images it still needs");
     const auto manifest = readFile(package / "mod.toml");
@@ -290,9 +290,9 @@ void testCommands(const std::filesystem::path& scratch)
     const auto short_ = root / "short.png";
     const auto wide   = root / "wide.png";
     writeFile(small, makePng(128, 128));
-    writeFile(large, makePng(512, 304));
+    writeFile(large, makePng(512, 348));
     writeFile(short_, makePng(300, 296));
-    writeFile(wide, makePng(513, 304));
+    writeFile(wide, makePng(513, 348));
 
     const auto icon = run({ "civilization", "image", small.string(), "--slot", "icon", (package / "icon.dds").string() });
     expect(icon.exitCode == kContentExitSuccess && icon.err.empty() &&
@@ -312,14 +312,14 @@ void testCommands(const std::filesystem::path& scratch)
                readFile(package / "icon.dds") == dds,
            "image never replaces a file");
     const auto wrongSlot = run({ "civilization", "image", small.string(), "--slot", "leader-large", (package / "leader_large.dds").string() });
-    expect(wrongSlot.exitCode == kContentExitFailure && wrongSlot.err == "The image is 128 by 128. The leader-large slot takes a height of 304 and a width up to 512.\n" &&
+    expect(wrongSlot.exitCode == kContentExitFailure && wrongSlot.err == "The image is 128 by 128. The leader-large slot takes a height of 348 and a width up to 512.\n" &&
                !std::filesystem::exists(package / "leader_large.dds"),
            "image refuses a size the slot does not take and writes nothing");
     const auto tooShort = run({ "civilization", "image", short_.string(), "--slot", "leader-large", (package / "leader_large.dds").string() });
     const auto tooWide  = run({ "civilization", "image", wide.string(), "--slot", "leader-large", (package / "leader_large.dds").string() });
     expect(tooShort.exitCode == kContentExitFailure && tooWide.exitCode == kContentExitFailure &&
-               tooWide.err == "The image is 513 by 304. The leader-large slot takes a height of 304 and a width up to 512.\n",
-           "the large portrait must be 304 high and no wider than 512");
+               tooWide.err == "The image is 513 by 348. The leader-large slot takes a height of 348 and a width up to 512.\n",
+           "the large portrait must be 348 high and no wider than 512");
     const auto unknownSlot = run({ "civilization", "image", small.string(), "--slot", "banner", (root / "banner.dds").string() });
     expect(unknownSlot.exitCode == kContentExitUsage && !std::filesystem::exists(root / "banner.dds"), "an unknown slot is a usage error");
     const auto notPng = run({ "civilization", "image", (package / "mod.toml").string(), "--slot", "leader", (package / "leader.dds").string() });
@@ -334,7 +334,7 @@ void testCommands(const std::filesystem::path& scratch)
                valid.out == "{\"folder\":\"northmen\",\"valid\":true,\"id\":\"northmen\",\"definition\":\"civilization.toml\",\"civilization\":\"Civilization\",\"leader\":\"Leader\",\"images\":[\n"
                             "{\"slot\":\"icon\",\"file\":\"icon.dds\",\"width\":128,\"height\":128,\"bytes\":65664},\n"
                             "{\"slot\":\"leader\",\"file\":\"leader.dds\",\"width\":128,\"height\":128,\"bytes\":65664},\n"
-                            "{\"slot\":\"leader-large\",\"file\":\"leader_large.dds\",\"width\":512,\"height\":304,\"bytes\":622720}\n"
+                            "{\"slot\":\"leader-large\",\"file\":\"leader_large.dds\",\"width\":512,\"height\":348,\"bytes\":712832}\n"
                             "],\"music\":[]}\n",
            "a package made by new and image is valid");
 
@@ -397,24 +397,24 @@ void testCommands(const std::filesystem::path& scratch)
 
     std::string smallFileTable(kLimits);
     smallFileTable.replace(smallFileTable.find("name_limit = 6\n"), 15, "name_limit = 63\n");
-    smallFileTable.replace(smallFileTable.find("size_limit = 1048576"), 20, "size_limit = 700000");
+    smallFileTable.replace(smallFileTable.find("size_limit = 1048576"), 20, "size_limit = 720000");
     smallFileTable.replace(smallFileTable.find("size_limit = 71136"), 18, "size_limit = 800000");
     const auto tableFile = root / "files.toml";
     writeText(tableFile, smallFileTable);
     const auto bigSource = root / "big.mp3";
     auto       big       = id3v2Tag();
-    append(big, gameFrames(3365));
+    append(big, gameFrames(3461));
     writeFile(bigSource, big);
     std::filesystem::remove(package / "music.mp3", error);
     const auto bigAudio = run({ "civilization", "audio", bigSource.string(), "--slot", "greet", (package / "music.mp3").string(), "--limits", tableFile.string() });
-    expect(bigAudio.exitCode == kContentExitSuccess && bigAudio.out.contains("\"bytes\":699920,\"limit\":700000,"), "audio applies the smaller of the music limit and the file limit");
+    expect(bigAudio.exitCode == kContentExitSuccess && bigAudio.out.contains("\"bytes\":719888,\"limit\":720000,"), "audio applies the smaller of the music limit and the file limit");
     const auto bigValid = run({ "civilization", "validate", packageText, "--limits", tableFile.string() });
-    expect(bigValid.exitCode == kContentExitSuccess && bigValid.out.contains("\"file\":\"music.mp3\",\"bytes\":699920,"), "validate accepts what audio wrote under the same table");
-    auto bigger = gameFrames(3366);
+    expect(bigValid.exitCode == kContentExitSuccess && bigValid.out.contains("\"file\":\"music.mp3\",\"bytes\":719888,"), "validate accepts what audio wrote under the same table");
+    auto bigger = gameFrames(3462);
     writeFile(bigSource, bigger);
     std::filesystem::remove(package / "music.mp3", error);
     const auto tooBig = run({ "civilization", "audio", bigSource.string(), "--slot", "greet", (package / "music.mp3").string(), "--limits", tableFile.string() });
-    expect(tooBig.exitCode == kContentExitFailure && tooBig.err == "The MP3 frames are 700128 bytes. The limit is 700000 bytes, which allows 87500 ms at 64 kbit/s.\n" && !std::filesystem::exists(package / "music.mp3"),
+    expect(tooBig.exitCode == kContentExitFailure && tooBig.err == "The MP3 frames are 720096 bytes. The limit is 720000 bytes, which allows 90000 ms at 64 kbit/s.\n" && !std::filesystem::exists(package / "music.mp3"),
            "audio refuses a file over the smaller limit");
     std::filesystem::remove(bigSource, error);
     std::filesystem::remove(tableFile, error);
@@ -423,7 +423,7 @@ void testCommands(const std::filesystem::path& scratch)
     const auto preview  = run({ "civilization", "preview", packageText, sheet.string() });
     const auto sheetPng = readFile(sheet);
     expect(preview.exitCode == kContentExitSuccess && preview.err.empty() &&
-               preview.out == "{\"folder\":\"northmen\",\"file\":\"sheet.png\",\"width\":976,\"height\":336,\"bytes\":" + std::to_string(sheetPng.size()) +
+               preview.out == "{\"folder\":\"northmen\",\"file\":\"sheet.png\",\"width\":976,\"height\":380,\"bytes\":" + std::to_string(sheetPng.size()) +
                                   ",\"regions\":[\n"
                                   "{\"slot\":\"icon\",\"background\":\"dark\",\"x\":544,\"y\":16,\"width\":128,\"height\":128},\n"
                                   "{\"slot\":\"icon\",\"background\":\"light\",\"x\":688,\"y\":16,\"width\":128,\"height\":128},\n"
@@ -431,13 +431,13 @@ void testCommands(const std::filesystem::path& scratch)
                                   "{\"slot\":\"leader\",\"background\":\"dark\",\"x\":544,\"y\":160,\"width\":128,\"height\":128},\n"
                                   "{\"slot\":\"leader\",\"background\":\"light\",\"x\":688,\"y\":160,\"width\":128,\"height\":128},\n"
                                   "{\"slot\":\"leader\",\"background\":\"team\",\"x\":832,\"y\":160,\"width\":128,\"height\":128},\n"
-                                  "{\"slot\":\"leader-large\",\"background\":\"dark\",\"x\":16,\"y\":16,\"width\":512,\"height\":304}\n"
+                                  "{\"slot\":\"leader-large\",\"background\":\"dark\",\"x\":16,\"y\":16,\"width\":512,\"height\":348}\n"
                                   "]}\n",
            "preview writes the sheet and reports where each image is");
     const auto decoded = ImportTexture(sheetPng, TextureSourceKind::Png);
     const auto pixelAt = [&](std::uint32_t x, std::uint32_t y)
     {
-        return decoded && decoded->width == 976 && decoded->height == 336 ? readU32Le(decoded->rgba8, (std::size_t{ y } * 976 + x) * 4) : 0U;
+        return decoded && decoded->width == 976 && decoded->height == 380 ? readU32Le(decoded->rgba8, (std::size_t{ y } * 976 + x) * 4) : 0U;
     };
     // The source pixel at 0, 0 is clear, and the one at 127, 127 is red 127, green 127, blue 7 at alpha 254.
     expect(pixelAt(0, 0) == 0xFF383030 && pixelAt(832, 16) == 0xFF808080 && pixelAt(688, 160) == 0xFFE8E8E8 && pixelAt(16, 16) == 0xFF141010,

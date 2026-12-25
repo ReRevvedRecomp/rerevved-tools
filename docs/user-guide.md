@@ -453,6 +453,79 @@ as `boneBindings`. The destination must not exist. The output gives the
 skeleton, other meshes and materials, so the same rights cover it as the archive
 the template came from.
 
+`figure` builds a leader figure from an artist's skinned model, with no template
+and no file from the game. See [Leader figure
+writing](file-formats.md#leader-figure-writing) for what it reads and writes.
+
+```powershell
+.\out\build\win-amd64-debug\rerevved-content.exe figure C:\Work\canada\figure.toml C:\Work\canada\out
+```
+
+The first argument is a TOML description and the second a folder that does not
+exist yet. The paths in the description are relative to its own folder.
+
+```toml
+name = "can_macdonald"
+glb = "macdonald.glb"
+scale = 1
+
+[[material]]
+name = "Macdonald"
+technique = "skin"
+base = "macdonald_diff.png"
+normal = "macdonald_norm.png"
+sss = "Black_2x2.dds"
+sref = "Black_2x2.dds"
+rim = "macdonald_rim.png"
+
+[[material]]
+name = "Macdonald Eye Overlay"
+technique = "eye_overlay"
+env = "gen_Leader_Eye_ENVI.dds"
+
+[[animation]]
+file = "can_macdonald_Greeting.gr2"
+name = "Greeting"
+ec = 1
+clip = "Greeting"
+
+[[animation]]
+file = "can_macdonald_CameraIn.gr2"
+name = "CameraIn"
+ec = 2000
+layer = "camera"
+```
+
+`name` is 1 to 64 letters, digits, underscores and hyphens, and gives the
+`<name>_model.gr2` and `<name>.xml` files. `glb` is the glTF binary and `scale`
+the factor from its units to the model's, 1 when left out. Each `[[material]]`
+describes a glTF material by `name`. `technique` is `skin`, `eye_overlay` or
+`lash`. The texture keys are `base`, `normal`, `sss`, `sref`, `rim` and `env`,
+and all are optional. An eye overlay takes no `sss`, `sref` or `rim`, and a skin
+or lash material takes no `env`. A texture is a `.png` file to
+convert, written as a `.dds` file of the same name, or the bare name of a `.dds`
+file the game supplies, which is only named. Each `[[animation]]` gives a manifest
+row from `file`, `name`, an integer `ec`, an optional `layer` and an optional
+`clip`. Without `clip` it names a clip the game finds elsewhere, and no file is
+made for it. With `clip`, the name of an animation in the glTF file, `file` must
+be a plain `<stem>.gr2` name that no other row uses, in any letter case, and not
+the model's file. `figure` then writes that animation as a GR2 clip of that name.
+See [Leader figure writing](file-formats.md#leader-figure-writing) for how the
+clip is sampled and written. A `clip` that names no animation of the file, or more
+than one, is refused. Unknown keys are refused. A glTF material that no triangle
+uses is listed as unused and left out. A material the glTF file uses must be
+described.
+
+The folder holds the model, the manifest, the clips, the converted `.dds` files
+and `dlc.fpk` with all of them, ready for `content/dlc.fpk` of a package. The
+output gives the `folder`, each file with its `bytes`, the `archive` entries, the
+`bones`, the `addedBones` the writer supplied, the `bindings`, `vertices`,
+`triangles`, `animations`, the `clips` with their `file`, `animation`, `samples`,
+`duration` and `tracks`, the `suppliedTextures` and the `unusedMaterials`.
+The files are written into a staging folder next to the destination and renamed
+into place as one step, so a refused description, model or texture, or a failed
+write, leaves no folder behind, and no file or folder is replaced.
+
 `civilization` makes and checks a [civilization
 package](file-formats.md#civilization-package), the folder ReRevved loads as a
 custom civilization:
@@ -471,7 +544,7 @@ the output lists the `missingImages` with the size each takes. The id is 1 to 63
 lowercase letters, digits and single hyphens, with no hyphen at either end.
 
 `image` writes an 8 bit RGB or RGBA PNG as the DDS file of a slot. `icon` and
-`leader` take 128 by 128 pixels, and `leader-large` takes a height of 304 and a
+`leader` take 128 by 128 pixels, and `leader-large` takes a height of 348 and a
 width up to 512. Pixels are copied, never scaled, and a PNG of another size is
 refused.
 
@@ -495,7 +568,7 @@ because the game ignores it. A package with faults prints one line for every
 file and key at fault on standard error and exits with 1.
 
 `preview` writes a PNG sheet of a valid package: the large portrait at its own
-size in a 512 by 304 box, and the icon and small portrait over a dark, a light
+size in a 512 by 348 box, and the icon and small portrait over a dark, a light
 and a team colour panel. This shows clear edges and framing without the game. It
 is not a picture of a game screen, and its `regions` give the place of each
 image on the sheet.

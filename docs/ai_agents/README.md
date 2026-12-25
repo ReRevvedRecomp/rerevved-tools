@@ -6,6 +6,10 @@ technical references. Assisted changes follow the same rules as other changes,
 and the contributor must be able to explain the source, scope, and limits of
 every claim.
 
+For a new civilization or a leader repair, use the
+[custom civilization workflow](custom-civilizations.md). It links the
+creator commands to the model, motion, sound and package checks.
+
 Read the [style guide](../style-guide.md) and
 [Development](../development.md) before editing. These pages own commit,
 verification, and pull request rules. Keep format parsing, model assembly, and

@@ -9,6 +9,7 @@ ReRevved Tools can parse that file.
 | FPK | Version 6 indexing, selected entry extraction, and embedded document opening from a validated entry |
 | Asset manifest | Strict XML subset listing through `rerevved-content` |
 | GR2 | Skeleton, mesh, track and animation listing through `rerevved-content`, for version 7 files. Rewriting with stored sections, with own strings, a rigid piece with another mesh, a model with one weighted mesh swapped. Mesh export to Wavefront OBJ |
+| Leader figure | A skinned glTF binary and PNG textures to a model, manifest, DDS textures and dlc.fpk through `rerevved-content figure` |
 | Civilization package | New package folders, limit checks, PNG to DDS image writing, MP3 to music file writing and a preview sheet through `rerevved-content` |
 | DDS | Standard and DX10 metadata parsing. Legacy 32 bit RGB/RGBA and DXT1/3/5 preview with mip levels |
 | GFX | Uncompressed GFX v2 movie metadata and external image inspection |
@@ -305,6 +306,139 @@ under its [MIT terms](../licenses/blendergranny-LICENSE.txt). The `D3K8uC8u`,
 under its [MIT terms](../licenses/lslib-LICENSE.txt). Tests use only files built
 in the test from synthetic values. No retail file or decoder output is included.
 
+## Leader figure writing
+
+`BuildLeaderFigure` makes the files of a leader figure from a figure
+description, a skinned glTF binary and PNG textures, with no template and no
+file taken from the game. `BuildFigureGr2` writes the model from a
+`FigureInput`, and `ReadGltfFigure` reads that input from a `.glb` file. Usage
+is in the [User guide](user-guide.md#content-commands).
+
+`ReadGltfFigure` reads glTF 2.0 binary through
+[cgltf](https://github.com/jkuhlmann/cgltf/tree/360db1a95480fe102ae9c69b27c5d101167ff5ba)
+under its [MIT terms](../licenses/cgltf-LICENSE.txt). The file holds one mesh
+node with one skin. Every primitive is a triangle list with a named material and
+`POSITION`, `NORMAL`, `TEXCOORD_0`, `JOINTS_0` and `WEIGHTS_0`. Primitives that
+read the same five accessors share one vertex array, and others are
+concatenated. Non-zero `WEIGHTS_1`, sparse accessors, accessors with no buffer
+view, accessor or buffer view ranges outside their buffer, non-finite matrices,
+morph targets, Draco compression and buffers in separate files are refused, and
+each accessor is checked before any element is read. The skin's joints, every
+node under its skeleton root and every node named like a convention bone become
+bones, so non-deforming helper nodes are kept. A joint's inverse bind matrix
+must equal the inverse of its node's bind world matrix, so a posed armature is
+refused by bone name.
+
+Every glTF animation is sampled at the sorted union of the keyframe times of its
+channels, shifted so the first is 0, into one world matrix per bone and sample.
+Translation, rotation and scale channels with LINEAR interpolation are read,
+rotations are blended by spherical interpolation, and a node or property
+without a channel keeps its rest value. Keyframe times are one sample only when
+they are exactly equal. Each world matrix is composed through
+the whole node hierarchy, including ancestors that are not bones. STEP and
+CUBICSPLINE samplers, morph target weights, channels that do not target a node's
+translation, rotation or scale, two channels for one property, an animated node
+with a matrix, keyframe times that do not strictly increase and more than 256
+animations, 4096 samples in one animation, 262144 keyframes in one animation,
+1048576 keyframes in all or about a million bone matrices in all are refused.
+
+The writer emits big-endian version 7 with eight sections: the objects, a
+16 bit index zone and the pointer arrays and strings in section 0, the skinned
+vertices in section 3, and its own type definitions in section 6. The file
+holds no string database and no compression. One marshalling fixup covers up to
+20000 vertices. The file is limited to 65535 vertices, 255 bone bindings, 4096
+triangle groups and 2 MiB. A vertex keeps its four largest influences, each
+rounded to a weight out of 255 with a sum of exactly 255. The types declare the
+members that retail leader models were observed to hold and omit the members the
+3ds Max exporter added to materials, bitmaps and the camera bone. These are
+observations from retail files, and their significance at run time is
+unverified. One model of a retail leader's size, written this way, was observed
+to load and animate in the game. Vertices are 64 bytes: position, four weights,
+four bone indices, normal, tangent, binormal and one texture coordinate pair.
+The tangent is the negated direction in which U grows, made perpendicular to the
+normal. The binormal is perpendicular to both, on the side the negated direction
+in which V grows points to, so skewed texture coordinates do not skew the frame.
+
+The skeleton has `GrannyRootBone` as its only root. `Bone_Camera01`,
+`LeaderHead_POINT`, `Target_PushByLeader` and `_EYE_TARGET` follow it as its
+children, and the model's other bones after those, parents first. A convention
+bone the glTF file holds keeps its transform, scaled with the rest of the
+figure. One it lacks is added with fixed values that the scale does not change,
+and reported. `EYE_TARGET` also counts as the eye target. Only
+`Bone_Camera01` has `ExtendedData`: `GrannyTrackMasks` with `TrackMaskGlobalLayer`
+0 and `TrackMaskcamera` 1, and a `CameraInfo` of a simple camera.
+
+Mesh space is the glTF space turned to Z up, so a point `(x, y, z)` becomes
+`(x, -z, y)`, then scaled by one uniform factor. `InitialPlacement` is a turn of
+-90 degrees about Z, and each bone's inverse world transform is the inverse of
+its bind world matrix in mesh space, in row vector layout. Skeleton space is
+mesh space turned back by the placement, and each local transform is read from
+the skeleton space world matrices, as position, orientation and scale and shear
+with the flags set only for a part that is not the identity. A bone with a
+negative scale keeps its mirror in the scale and shear, and a bone with a zero or
+non-finite scale is refused. Each binding's oriented box holds its
+vertices in the bone's own space. A bone's `LODError` is the longest offset of
+its children, or half its own offset for a leaf.
+
+Each material is one of three techniques. `skin` and `lash` use the skin shader
+and `eye_overlay` the eye overlay shader. A texture name is written as given.
+The base texture is also stored as the material's base map, and the other roles
+fill the shader's texture slots by number, with no slot for a role the technique
+does not have.
+
+`BuildFigureClipGr2` writes one sampled animation as a clip file of its own, in
+the same big-endian version 7 container, with no meshes, materials or
+skeletons. The file holds one track group named `GrannyRootBone` and one
+animation named for the clip, with `Duration` the last sample time, `TimeStep`
+the median gap between samples (a thirtieth of a second for a single sample)
+and `Oversampling` 1. The group's `InitialPlacement` is the model's. There is
+one transform track for every bone the model holds, the root and the convention
+bones included, in byte order of name, with `Flags` 0 and a
+`TransformLODErrors` entry that is the bone's `LODError` in the model. Each
+sample is converted exactly as the model's bones are, with the same scale, Z up
+turn and placement, so the clip's local transforms match the model's. A
+convention bone the figure lacks stays at its typed values. A quaternion that
+points away from the one before it is negated first.
+
+An orientation that stays within 1e-6 of its first sample is a `D4Constant32f`
+curve, a position a `D3Constant32f` curve, and a scale and shear that stays
+within 1e-6 of the identity a `DaIdentity` curve of dimension 9. A constant scale
+and shear that is not the identity is a `DaConstant32f` curve. Any other curve
+is `DaK32fC32f` of degree 2 with one control per sample. Its knots are 0, then
+for each sample but the first and last the sample time less half the gap before
+it, then the last sample time. The controls are solved so that the curve, as the
+pose code evaluates it, passes through every sample: the evaluation blends three
+neighbouring controls at each sample time, which gives a tridiagonal system with
+the first and last rows the samples themselves. A clip whose sample times are too
+close together or too far apart for finite knots, or whose system has no
+solution, is refused. Each curve type has a header member `CurveDataHeader_<codec>` of a
+`Format` and a `Degree` byte. `DaIdentity`, `D3Constant32f`, `D4Constant32f` and
+`DaConstant32f` have formats 2, 4, 5 and 3 with degree 0, and `DaK32fC32f` has
+format 1. A clip has only sections 0 and 6, like the game's own clips. The curve
+objects hold bytes of mixed widths, so they sit at the end of section 0, after its
+8 bit zone, with one marshalling fixup each that names the object's type. The
+other objects, with the `Knots` and `Controls` arrays, are in the 32 bit zone of
+section 0. The model's type section does not hold the curve types, and a model
+has no marshalling fixup in section 0.
+
+The manifest is CRLF text with an `Asset` root, one `Model`, an `Animation` row
+for each animation of the description with its `file`, `name`, `ec` and optional
+`layer` in that order, and one `Texture` row for each distinct texture name the
+model uses. The archive entries are the model, the manifest, the clips in
+description order and the converted textures, with lower case names, in that
+order. The clips may hold 64 MiB in all. A PNG becomes a linear
+little-endian DXT file, DXT1 without an alpha channel and DXT5 with one. A
+normal or sref texture of power of two sides gets a full chain of mip levels,
+and any other texture has one level. A `.dds` name in the description is the
+bare name of a file the game supplies, so it is written into the model and the
+manifest and no file is made for it.
+
+Tests build their glTF binaries from numbers and read the written files back
+with the library's own GR2, manifest and FPK readers. A clip is also posed on
+the written model and compared with the glTF samples at every sample. No retail file is
+included, and a model that loads in this reader is not a model proved to load in
+the game.
+
 ## Civilization package
 
 A civilization package is a folder in the format that ReRevved's custom
@@ -350,7 +484,7 @@ The limits come from a table,
 build: text is printable ASCII without `@` or `%`, names hold up to 63
 characters, the two optional lines 120 and an era bonus 80, there are exactly 16
 cities, no file passes 1 MiB, the icon and small portrait are 128 by 128, the
-large portrait is 304 high and at most 512 wide, and a music file is at most
+large portrait is 348 high and at most 512 wide, and a music file is at most
 71136 bytes, or the file limit when that is smaller. ReRevved publishes the same
 table, and a build of the game with other limits is checked by passing its table
 with `--limits`. A table that lacks a limit is refused with the name of the

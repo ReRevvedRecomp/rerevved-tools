@@ -23,7 +23,7 @@ installation tools. Python is used there to install clang-format, not by
 ReRevved Tools itself.
 
 The first configure needs access to the pinned GLFW, Dear ImGui, dr_libs, stb,
-toml++, Inter, and Lucide sources through CMake FetchContent. Exact revisions,
+cgltf, toml++, Inter, and Lucide sources through CMake FetchContent. Exact revisions,
 and SHA-256 hashes for the font archives, live in
 [dependencies.cmake](../cmake/dependencies.cmake). Terms are recorded in
 [Dependency licenses](../licenses/README.md). Parser tests are GPU free, but

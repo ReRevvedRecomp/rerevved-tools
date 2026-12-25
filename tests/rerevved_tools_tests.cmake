@@ -203,3 +203,12 @@ target_include_directories(rerevved_source_browser_tests PRIVATE src/app)
 target_link_libraries(rerevved_source_browser_tests PRIVATE Threads::Threads)
 rerevved_tools_enable_warnings(rerevved_source_browser_tests)
 add_test(NAME rerevved_source_browser COMMAND rerevved_source_browser_tests)
+
+add_executable(rerevved_tools_figure_tests
+    ${REREVVED_TOOLS_CONTENT_SOURCES}
+    tests/figure_tests.cpp
+)
+target_include_directories(rerevved_tools_figure_tests PRIVATE src)
+target_link_libraries(rerevved_tools_figure_tests PRIVATE rerevved_tools_core rerevved_tools_stb_image_write)
+rerevved_tools_enable_warnings(rerevved_tools_figure_tests)
+add_test(NAME rerevved_tools_figure COMMAND rerevved_tools_figure_tests)

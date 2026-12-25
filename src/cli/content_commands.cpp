@@ -1,6 +1,7 @@
 #include "cli/content_commands.h"
 
 #include "cli/civilization_commands.h"
+#include "core/publish_folder.h"
 
 #include "asset_manifest.h"
 #include "dds_document.h"
@@ -8,9 +9,11 @@
 #include "gr2_document.h"
 #include "gr2_pose.h"
 #include "gr2_writer.h"
+#include "leader_figure.h"
 
 #include <algorithm>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -63,6 +66,9 @@ constexpr std::string_view kUsage                = "Usage: rerevved-content <com
                                                    "                     Write the meshes of a GR2 entry as a Wavefront OBJ file, with a material file beside it.\n"
                                                    "  png <archive> <entry> <new file.png>\n"
                                                    "                     Write the first level of a DDS entry as a PNG file.\n"
+                                                   "  figure <figure.toml> <new folder>\n"
+                                                   "                     Build a leader figure from a skinned glTF binary: the model, its manifest, DXT textures from PNG files, and dlc.fpk.\n"
+                                                   "                     An [[animation]] row with clip = \"<glTF animation>\" also writes that animation as its own GR2 clip file.\n"
                                                    "  civilization <command> ...\n"
                                                    "                     Make and check a custom civilization package. Run it alone for its commands.\n"
                                                    "A string archive holds stringdatabase.gsd, which names the strings of a GR2 entry.\n"
@@ -501,13 +507,17 @@ int describePose(std::string_view archive, std::string_view model, std::string_v
     return kContentExitSuccess;
 }
 
-bool writeNewFile(const std::filesystem::path& path, std::span<const std::byte> bytes, std::ostream& err)
+bool writeNewFile(const std::filesystem::path& path, std::span<const std::byte> bytes, std::ostream& err, bool* created = nullptr)
 {
     std::ofstream output(path, std::ios::binary | std::ios::noreplace);
     if (!output)
     {
         err << "Could not create " << path.filename().string() << ". The destination must be a new file.\n";
         return false;
+    }
+    if (created != nullptr)
+    {
+        *created = true;
     }
     output.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     output.close();
@@ -954,6 +964,109 @@ int exportPng(std::string_view archive, std::string_view entry, std::string_view
     return kContentExitSuccess;
 }
 
+int makeFigure(std::string_view description, std::string_view destination, std::ostream& out, std::ostream& err)
+{
+    const auto built = BuildLeaderFigure(std::filesystem::path(description));
+    if (!built)
+    {
+        err << built.error() << '\n';
+        return kContentExitFailure;
+    }
+    std::filesystem::path folder(destination);
+    if (!folder.has_filename())
+    {
+        folder = folder.parent_path();
+    }
+    const auto name = folder.filename().string();
+    const auto free = [&folder]
+    {
+        std::error_code status;
+        return std::filesystem::symlink_status(folder, status).type() == std::filesystem::file_type::not_found;
+    };
+    std::error_code status;
+    if (name.empty() || name == "." || name == ".." || !free())
+    {
+        err << "Could not create " << name << ". The destination must be a new folder.\n";
+        return kContentExitFailure;
+    }
+    // The files are written into a staging folder beside the destination, so a failure leaves no partial destination.
+    const auto parent = folder.has_parent_path() ? folder.parent_path() : std::filesystem::path(".");
+    std::filesystem::create_directories(parent, status);
+    const auto staging = parent / std::format(".figure-{}.staging", std::chrono::steady_clock::now().time_since_epoch().count());
+    if (status || !std::filesystem::create_directory(staging, status) || status)
+    {
+        err << "Could not create " << name << ".\n";
+        return kContentExitFailure;
+    }
+    std::vector<std::filesystem::path> written;
+    const auto                         discard = [&]
+    {
+        std::error_code ignored;
+        for (const auto& path : written)
+        {
+            std::filesystem::remove(path, ignored);
+        }
+        std::filesystem::remove(staging, ignored);
+    };
+    for (const auto& file : built->files)
+    {
+        const auto path    = staging / file.name;
+        bool       created = false;
+        const bool ok      = writeNewFile(path, file.bytes, err, &created);
+        if (created)
+        {
+            written.push_back(path);
+        }
+        if (!ok)
+        {
+            discard();
+            return kContentExitFailure;
+        }
+    }
+    if (!free())
+    {
+        discard();
+        err << "Could not create " << name << ". The destination must be a new folder.\n";
+        return kContentExitFailure;
+    }
+    if (!PublishNewFolder(staging, folder))
+    {
+        discard();
+        err << "Could not create " << name << ".\n";
+        return kContentExitFailure;
+    }
+    const auto list = [&out](const std::vector<std::string>& names)
+    {
+        out << '[';
+        for (std::size_t index = 0; index < names.size(); ++index)
+        {
+            out << (index == 0 ? "" : ",") << quote(names[index]);
+        }
+        out << ']';
+    };
+    out << "{\"folder\":" << quote(folder.filename().string()) << ",\"files\":[";
+    for (std::size_t index = 0; index < built->files.size(); ++index)
+    {
+        out << (index == 0 ? "" : ",") << "{\"file\":" << quote(built->files[index].name) << ",\"bytes\":" << built->files[index].bytes.size() << '}';
+    }
+    out << "],\"archive\":";
+    list(built->archiveEntries);
+    out << ",\"bones\":" << built->boneCount << ",\"addedBones\":";
+    list(built->addedBones);
+    out << ",\"bindings\":" << built->bindingCount << ",\"vertices\":" << built->vertexCount << ",\"triangles\":" << built->triangleCount << ",\"animations\":" << built->animationRows << ",\"clips\":[";
+    for (std::size_t index = 0; index < built->clips.size(); ++index)
+    {
+        const auto& clip = built->clips[index];
+        out << (index == 0 ? "" : ",") << "{\"file\":" << quote(clip.file) << ",\"animation\":" << quote(clip.animation) << ",\"samples\":" << clip.samples << std::format(",\"duration\":{}", clip.duration) << ",\"tracks\":" << clip.tracks << '}';
+    }
+    out << "],\"suppliedTextures\":";
+    list(built->suppliedTextures);
+    out << ",\"unusedMaterials\":";
+    list(built->unusedMaterials);
+    out << "}\n";
+    return kContentExitSuccess;
+}
+
 } // namespace
 
 int RunContentCommand(std::span<const std::string_view> arguments, std::ostream& out, std::ostream& err)
@@ -993,6 +1106,10 @@ int RunContentCommand(std::span<const std::string_view> arguments, std::ostream&
     if (arguments.size() == 5 && arguments[0] == "obj")
     {
         return exportObj(arguments[1], arguments[2], arguments[3], arguments[4], out, err);
+    }
+    if (arguments.size() == 3 && arguments[0] == "figure")
+    {
+        return makeFigure(arguments[1], arguments[2], out, err);
     }
     if (arguments.size() == 4 && arguments[0] == "png")
     {

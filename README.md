@@ -64,6 +64,7 @@ Report bugs and request features in [GitHub issues](https://github.com/ReRevvedR
 
 - [Dear ImGui](https://github.com/ocornut/imgui), [GLFW](https://github.com/glfw/glfw),
   [dr_libs](https://github.com/mackron/dr_libs), [stb](https://github.com/nothings/stb),
+  [cgltf](https://github.com/jkuhlmann/cgltf),
   [toml++](https://github.com/marzer/tomlplusplus),
   [Inter](https://github.com/rsms/inter) and [Lucide](https://github.com/lucide-icons/lucide).
   Their terms are in [Dependency licenses](licenses/README.md).
