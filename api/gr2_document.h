@@ -73,6 +73,7 @@ struct Gr2Bone
     std::int32_t          parentIndex = -1;
     Gr2Transform          transform;
     std::array<float, 16> inverseWorld{};
+    float                 lodError = 0.0F;
 };
 
 struct Gr2Skeleton
@@ -108,6 +109,8 @@ struct Gr2TrackGroup
     std::uint32_t                  vectorTrackCount = 0;
     std::uint32_t                  textTrackCount   = 0;
     std::vector<Gr2TransformTrack> transformTracks;
+    // Granny skips sampling a track whose LOD error is below the allowed error.
+    std::vector<float> transformLodErrors;
 };
 
 struct Gr2Animation

@@ -266,10 +266,10 @@ void testGr2Commands(const std::filesystem::path& scratch)
     expect(skeleton.exitCode == kContentExitSuccess && skeleton.err.empty(), "skeleton succeeds without diagnostics");
     expect(skeleton.out == "{\"archive\":\"models.fpk\",\"entry\":\"hero.gr2\",\"fromFileName\":\"hero.max\",\"skeletons\":[\n"
                            "{\"name\":\"Hero\",\"lodType\":2,\"boneCount\":4,\"bones\":[\n"
-                           " {\"index\":0,\"name\":\"Root\",\"parent\":-1,\"flags\":0,\"position\":[1,0.5,-2],\"orientation\":[0,0,0,1],\"scaleShear\":[1,0,0,0,1,0,0,0,1],\"inverseWorld\":[1,0,0,0,0,1,0,0,0,0,1,0,-1,0,0,1]},\n"
-                           " {\"index\":1,\"name\":\"Spine\",\"parent\":0,\"flags\":1,\"position\":[2,0.5,-2],\"orientation\":[0,0,0,1],\"scaleShear\":[1,0,0,0,1,0,0,0,1],\"inverseWorld\":[1,0,0,0,0,1,0,0,0,0,1,0,-2,0,0,1]},\n"
-                           " {\"index\":2,\"name\":\"Head\",\"parent\":1,\"flags\":2,\"position\":[3,0.5,-2],\"orientation\":[0,0,0,1],\"scaleShear\":[1,0,0,0,1,0,0,0,1],\"inverseWorld\":[1,0,0,0,0,1,0,0,0,0,1,0,-3,0,0,1]},\n"
-                           " {\"index\":3,\"name\":\"Hand\",\"parent\":1,\"flags\":3,\"position\":[4,0.5,-2],\"orientation\":[0,0,0,1],\"scaleShear\":[1,0,0,0,1,0,0,0,1],\"inverseWorld\":[1,0,0,0,0,1,0,0,0,0,1,0,-4,0,0,1]}\n"
+                           " {\"index\":0,\"name\":\"Root\",\"parent\":-1,\"flags\":0,\"lodError\":0,\"position\":[1,0.5,-2],\"orientation\":[0,0,0,1],\"scaleShear\":[1,0,0,0,1,0,0,0,1],\"inverseWorld\":[1,0,0,0,0,1,0,0,0,0,1,0,-1,0,0,1]},\n"
+                           " {\"index\":1,\"name\":\"Spine\",\"parent\":0,\"flags\":1,\"lodError\":0,\"position\":[2,0.5,-2],\"orientation\":[0,0,0,1],\"scaleShear\":[1,0,0,0,1,0,0,0,1],\"inverseWorld\":[1,0,0,0,0,1,0,0,0,0,1,0,-2,0,0,1]},\n"
+                           " {\"index\":2,\"name\":\"Head\",\"parent\":1,\"flags\":2,\"lodError\":0,\"position\":[3,0.5,-2],\"orientation\":[0,0,0,1],\"scaleShear\":[1,0,0,0,1,0,0,0,1],\"inverseWorld\":[1,0,0,0,0,1,0,0,0,0,1,0,-3,0,0,1]},\n"
+                           " {\"index\":3,\"name\":\"Hand\",\"parent\":1,\"flags\":3,\"lodError\":0,\"position\":[4,0.5,-2],\"orientation\":[0,0,0,1],\"scaleShear\":[1,0,0,0,1,0,0,0,1],\"inverseWorld\":[1,0,0,0,0,1,0,0,0,0,1,0,-4,0,0,1]}\n"
                            "]}\n"
                            "]}\n",
            "skeleton prints every bone as JSON");
@@ -293,11 +293,11 @@ void testGr2Commands(const std::filesystem::path& scratch)
                                 "{\"name\":\"Wave\",\"duration\":2.5,\"timeStep\":0.125,\"oversampling\":1,\"trackGroups\":[\"HeroTracks\"]}\n"
                                 "],\"trackGroups\":[\n"
                                 "{\"name\":\"HeroTracks\",\"vectorTrackCount\":0,\"textTrackCount\":0,\"transformTrackCount\":7,\"transformTracks\":[\n"
-                                " {\"index\":0,\"name\":\"Root\",\"flags\":5,\n"
+                                " {\"index\":0,\"name\":\"Root\",\"flags\":5,\"lodError\":0,\n"
                                 "  \"orientation\":{\"codec\":\"D4nK16uC15u\",\"format\":8,\"degree\":2,\"dimension\":4,\"knotCount\":2,\"controlRows\":2},\n"
                                 "  \"position\":{\"codec\":\"D3K16uC16u\",\"format\":11,\"degree\":1,\"dimension\":3,\"knotCount\":2,\"controlRows\":2},\n"
                                 "  \"scaleShear\":{\"codec\":\"DaIdentity\",\"format\":1,\"degree\":0,\"dimension\":9,\"knotCount\":0,\"controlRows\":0}},\n"
-                                " {\"index\":1,\"name\":\"Spine\",\"flags\":6,\n"),
+                                " {\"index\":1,\"name\":\"Spine\",\"flags\":6,\"lodError\":0.5,\n"),
            "clip prints animations and a curve summary per track");
     expect(clip.out.ends_with("  \"scaleShear\":{\"codec\":\"D9I3K8uC8u\",\"format\":15,\"degree\":1,\"dimension\":9,\"knotCount\":2,\"controlRows\":2}}\n]}\n]}\n"), "clip closes its track list");
     expect(clip.out.find("\"knots\"") == std::string::npos, "clip prints no values unless asked");
@@ -369,21 +369,141 @@ void testGr2Commands(const std::filesystem::path& scratch)
     }
     const auto swap = run({ "swap", modelsText, "BOW.gr2", stringsText, "Bow", groupedPath.string(), swapPath.string() });
     expect(swap.exitCode == kContentExitSuccess && swap.err.empty() &&
-               swap.out == std::format("{{\"template\":\"BOW.gr2\",\"mesh\":\"Bow\",\"file\":\"swapped.gr2\",\"vertexCount\":4,\"triangleCount\":2,\"bones\":[\"Grip\"],\"bytes\":{}}}\n", std::filesystem::file_size(swapPath, sizeError)) && !sizeError,
+               swap.out == std::format("{{\"template\":\"BOW.gr2\",\"mesh\":\"Bow\",\"file\":\"swapped.gr2\",\"vertexCount\":4,\"triangleCount\":2,\"vertexBones\":0,\"bones\":[\"Grip\"],\"bytes\":{}}}\n", std::filesystem::file_size(swapPath, sizeError)) && !sizeError,
            "swap reports the template, the mesh, the new file and the mesh it wrote");
     expect(failed({ "swap", modelsText, "bow.gr2", stringsText, "Bow", groupedPath.string(), swapPath.string() }, "Could not create swapped.gr2. The destination must be a new file."), "swap never replaces a file");
     expect(failed({ "swap", modelsText, "bow.gr2", stringsText, "Arrow", groupedPath.string(), nonePath.string() }, "bow.gr2 has no mesh named Arrow.") && !std::filesystem::exists(nonePath), "a mesh the template lacks writes nothing");
-    expect(failed({ "swap", modelsText, "bow.gr2", stringsText, "Bow", handPath.string(), nonePath.string() }, "Bow is not bound to the bone Hand that a group of hand.obj names.") && !std::filesystem::exists(nonePath),
+    expect(failed({ "swap", modelsText, "bow.gr2", stringsText, "Bow", handPath.string(), nonePath.string() }, "Bow is not bound to the bone Hand that hand.obj names.") && !std::filesystem::exists(nonePath),
            "a group naming an unbound bone writes nothing");
     expect(failed({ "swap", modelsText, "bow.gr2", stringsText, "Bow", objPath.string(), nonePath.string() }, "square.obj is not an OBJ file of triangles in named groups with a position, texture coordinate and normal at every corner.") &&
                !std::filesystem::exists(nonePath),
            "an OBJ file without groups writes nothing");
     expect(failed({ "swap", modelsText, "hat.gr2", stringsText, "Hat", groupedPath.string(), nonePath.string() }, "hat.gr2: A GR2 mesh has an invalid vertex, index, group or bone binding layout.") && !std::filesystem::exists(nonePath), "a rigid piece is not a weighted template");
     expect(run({ "swap", modelsText, "bow.gr2", stringsText, "Bow", groupedPath.string() }).exitCode == kContentExitUsage, "swap needs a destination");
+    const auto boneObjPath  = root / "bones.obj";
+    const auto boneSwapPath = root / "bones.gr2";
+    const auto boneArchive  = root / "bones.fpk";
+    const auto writeBones   = [&](std::string_view lines)
+    {
+        std::ofstream file(boneObjPath, std::ios::binary | std::ios::trunc);
+        file << "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nvn 0 0 1\n"
+             << lines << "g Grip\nf 1/1/1 2/2/1 3/3/1\ng String\nf 1/1/1 3/3/1 4/4/1\n";
+    };
+    writeBones("#bone 1 String\n#bone 3 String\n");
+    const auto bones = run({ "swap", modelsText, "bow.gr2", stringsText, "Bow", boneObjPath.string(), boneSwapPath.string() });
+    expect(bones.exitCode == kContentExitSuccess && bones.err.empty() &&
+               bones.out == std::format("{{\"template\":\"bow.gr2\",\"mesh\":\"Bow\",\"file\":\"bones.gr2\",\"vertexCount\":4,\"triangleCount\":2,\"vertexBones\":2,\"bones\":[\"Grip\",\"String\"],\"bytes\":{}}}\n", std::filesystem::file_size(boneSwapPath, sizeError)) && !sizeError,
+           "swap reports the vertices that #bone lines gave a bone");
+    std::vector<std::byte> boneBytes;
+    {
+        std::ifstream file(boneSwapPath, std::ios::binary);
+        for (char ch; file.get(ch);)
+        {
+            boneBytes.push_back(static_cast<std::byte>(ch));
+        }
+    }
+    expect(writeFpkArchive({ { { "bones.gr2", boneBytes } } }, boneArchive), "write the archive of the bone model");
+    const auto boneMesh = run({ "mesh", boneArchive.string(), "bones.gr2", "--values" });
+    expect(boneMesh.exitCode == kContentExitSuccess && boneMesh.out.find("\"boneIndices\":[[1,0,0,0],[0,0,0,0],[1,0,0,0],[1,0,0,0]],\"boneWeights\":[[255,0,0,0],[255,0,0,0],[255,0,0,0],[255,0,0,0]]") != std::string::npos,
+           "mesh --values lists the bone of every vertex, the named ones with full weight on the named binding");
+    for (const auto& [lines, message] : std::initializer_list<std::pair<std::string_view, std::string_view>>{ { "#bone 1 Hand\n", "Bow is not bound to the bone Hand that bones.obj names." },
+                                                                                                              { "#bone 1\n", "bones.obj has a #bone line that is not \"#bone\", a position number and a bone name." },
+                                                                                                              { "#bone 5 Grip\n", "bones.obj has a #bone line that names a position the file does not have." },
+                                                                                                              { "#bone 2 Grip\n#bone 2 String\n", "bones.obj has more than one #bone line for a position." } })
+    {
+        writeBones(lines);
+        expect(failed({ "swap", modelsText, "bow.gr2", stringsText, "Bow", boneObjPath.string(), nonePath.string() }, message) && !std::filesystem::exists(nonePath), "a #bone line that cannot be used writes nothing");
+    }
+    const auto posesPath   = root / "poses.json";
+    const auto badPath     = root / "bad.json";
+    const auto bigPath     = root / "big.json";
+    const auto ghostPath   = root / "ghost.json";
+    const auto clipPath    = root / "animated.gr2";
+    const auto localPath   = root / "local.json";
+    const auto bothPath    = root / "both.json";
+    const auto localClip   = root / "local.gr2";
+    const auto clipArchive = root / "animated.fpk";
+    const auto badPoses    = "bad.json is not a JSON file of frames, each with a time in seconds and bones of a name and a world or local matrix of 16 numbers.";
+    {
+        const auto frames = [](std::string_view name)
+        {
+            return std::format(R"({{"frames":[{{"time":0,"bones":[{{"name":"{0}","world":[1,0,0,0,0,1,0,0,0,0,1,0,1,2,3,1]}}]}},{{"time":2.5,"bones":[{{"name":"{0}","world":[1,0,0,0,0,1,0,0,0,0,1,0,3,2,3,1]}}]}}]}})", name);
+        };
+        std::ofstream(posesPath, std::ios::binary) << frames("Root");
+        std::ofstream(ghostPath, std::ios::binary) << frames("Ghost");
+        std::ofstream(badPath, std::ios::binary) << R"({"frames":[{"time":0,"bones":[{"name":"Root","world":[1,2]}]}]})";
+        std::ofstream(bigPath, std::ios::binary).put('{');
+    }
+    std::filesystem::resize_file(bigPath, 16 * 1024 * 1024 + 1, error);
+    expect(!error, "size the oversized poses file");
+    const auto animate = run({ "animate", modelsText, "hero.gr2", "PACKED.gr2", stringsText, posesPath.string(), clipPath.string() });
+    expect(animate.exitCode == kContentExitSuccess && animate.err.empty() &&
+               animate.out == std::format("{{\"template\":\"PACKED.gr2\",\"file\":\"animated.gr2\",\"frameCount\":2,\"replacedTracks\":1,\"bytes\":{}}}\n", std::filesystem::file_size(clipPath, sizeError)) && !sizeError,
+           "animate reports the template, the new file, the frame count and the tracks it replaced");
+    std::vector<std::byte> clipBytes;
+    {
+        std::ifstream file(clipPath, std::ios::binary);
+        for (char ch; file.get(ch);)
+        {
+            clipBytes.push_back(static_cast<std::byte>(ch));
+        }
+    }
+    expect(writeFpkArchive({ { { "animated.gr2", clipBytes } } }, clipArchive), "write the archive of the new clip");
+    const auto animated = run({ "clip", clipArchive.string(), "animated.gr2" });
+    expect(animated.exitCode == kContentExitSuccess && animated.err.empty() && animated.out.find("\"name\":\"Wave\",\"duration\":2.5") != std::string::npos && animated.out.find("\"codec\":\"D3K16uC16u\",\"format\":11,\"degree\":1,\"dimension\":3,\"knotCount\":2") != std::string::npos,
+           "clip reads the new file");
+    expect(failed({ "animate", modelsText, "hero.gr2", "packed.gr2", stringsText, posesPath.string(), clipPath.string() }, "Could not create animated.gr2. The destination must be a new file."), "animate never replaces a file");
+    expect(failed({ "animate", modelsText, "hero.gr2", "packed.gr2", stringsText, badPath.string(), nonePath.string() }, badPoses) && !std::filesystem::exists(nonePath), "a poses file that is not valid writes nothing");
+    expect(failed({ "animate", modelsText, "hero.gr2", "packed.gr2", stringsText, bigPath.string(), nonePath.string() }, "big.json is not a JSON file of frames, each with a time in seconds and bones of a name and a world or local matrix of 16 numbers.") && !std::filesystem::exists(nonePath),
+           "a poses file over 16 MiB writes nothing");
+    {
+        const auto cells = std::string("[1,0,0,0,0,1,0,0,0,0,1,0,1,2,3,1]");
+        std::ofstream(localPath, std::ios::binary) << R"({"frames":[{"time":0,"bones":[{"name":"Root","local":)" << cells << R"(}]},{"time":2.5,"bones":[{"name":"Root","local":)" << cells << R"(}]}]})";
+        std::ofstream(bothPath, std::ios::binary) << R"({"frames":[{"time":0,"bones":[{"name":"Root","world":)" << cells << R"(,"local":)" << cells << R"(}]},{"time":2.5,"bones":[{"name":"Root","world":)" << cells << R"(,"local":)" << cells << R"(}]}]})";
+        const auto local = run({ "animate", modelsText, "hero.gr2", "PACKED.gr2", stringsText, localPath.string(), localClip.string() });
+        expect(local.exitCode == kContentExitSuccess && local.err.empty() && local.out.find("\"replacedTracks\":1") != std::string::npos, "animate takes a bone given by its local matrix");
+        expect(failed({ "animate", modelsText, "hero.gr2", "packed.gr2", stringsText, bothPath.string(), nonePath.string() }, "packed.gr2: Root must give exactly one of world or local, the same in every frame; a local bone's parent must be unlisted or local, and a world bone's parent must not be a local bone.") && !std::filesystem::exists(nonePath),
+               "a bone that gives world and local writes nothing");
+    }
+    expect(failed({ "animate", modelsText, "hero.gr2", "packed.gr2", stringsText, ghostPath.string(), nonePath.string() }, "packed.gr2: Ghost is not a bone of the skeleton.") && !std::filesystem::exists(nonePath), "a bone the skeleton lacks writes nothing");
+    expect(failed({ "animate", modelsText, "hero.gr2", "notes.txt", stringsText, posesPath.string(), nonePath.string() }, "notes.txt: The file is not a GR2 file.") && !std::filesystem::exists(nonePath), "a template that is not GR2 writes nothing");
+    expect(run({ "animate", modelsText, "hero.gr2", "packed.gr2", stringsText, posesPath.string() }).exitCode == kContentExitUsage, "animate needs a destination");
     expect(failed({ "pose", modelsText, "hero.gr2", "absent.gr2", "0" }, "models.fpk has no entry named absent.gr2."), "pose fails by name on a missing clip");
     expect(run({ "pose", modelsText, "hero.gr2", "hero.gr2" }).exitCode == kContentExitUsage, "pose needs a time");
 
-    for (const auto& path : { models, strings, storedPath, ownPath, objPath, piecePath, groupedPath, handPath, swapPath })
+    const auto hideList    = root / "hide.json";
+    const auto emptyList   = root / "empty.json";
+    const auto hidePath    = root / "hidden.gr2";
+    const auto hideArchive = root / "hidden.fpk";
+    {
+        std::ofstream list(hideList, std::ios::binary);
+        list << " [1] \n";
+        std::ofstream empty(emptyList, std::ios::binary);
+        empty << "[]";
+    }
+    const auto hide = run({ "hide", modelsText, "PACKED.gr2", "Body", hideList.string(), stringsText, hidePath.string() });
+    expect(hide.exitCode == kContentExitSuccess && hide.err.empty() &&
+               hide.out == std::format("{{\"template\":\"PACKED.gr2\",\"mesh\":\"Body\",\"file\":\"hidden.gr2\",\"hiddenTriangles\":1,\"bytes\":{}}}\n", std::filesystem::file_size(hidePath, sizeError)) && !sizeError,
+           "hide reports the template, the mesh, the new file and the count it hid");
+    std::vector<std::byte> hiddenBytes;
+    {
+        std::ifstream file(hidePath, std::ios::binary);
+        for (char ch; file.get(ch);)
+        {
+            hiddenBytes.push_back(static_cast<std::byte>(ch));
+        }
+    }
+    expect(writeFpkArchive({ { { "hidden.gr2", hiddenBytes } } }, hideArchive), "write the archive of the hidden model");
+    const auto hiddenMesh = run({ "mesh", hideArchive.string(), "hidden.gr2", "--values" });
+    expect(hiddenMesh.exitCode == kContentExitSuccess && hiddenMesh.out.find("\"triangleCount\":2") != std::string::npos && hiddenMesh.out.find("\"indices\":[0,1,2,0,0,0]") != std::string::npos, "mesh reads the hidden triangle as degenerate and the other as before");
+    expect(failed({ "hide", modelsText, "packed.gr2", "Body", hideList.string(), stringsText, hidePath.string() }, "Could not create hidden.gr2. The destination must be a new file."), "hide never replaces a file");
+    expect(failed({ "hide", modelsText, "packed.gr2", "Arrow", hideList.string(), stringsText, nonePath.string() }, "packed.gr2 has no mesh named Arrow.") && !std::filesystem::exists(nonePath), "a mesh the model lacks writes nothing");
+    expect(failed({ "hide", modelsText, "packed.gr2", "Body", emptyList.string(), stringsText, nonePath.string() }, "packed.gr2: The list of triangles is empty.") && !std::filesystem::exists(nonePath), "an empty list writes nothing");
+    expect(failed({ "hide", modelsText, "packed.gr2", "Body", posesPath.string(), stringsText, nonePath.string() }, "poses.json is not a JSON array of triangle numbers.") && !std::filesystem::exists(nonePath), "a file that is not a list of numbers writes nothing");
+    expect(failed({ "hide", modelsText, "hat.gr2", "Hat", hideList.string(), stringsText, nonePath.string() }, "hat.gr2: Triangle 1 is past the last triangle of the mesh.") && !std::filesystem::exists(nonePath), "a triangle past the last one writes nothing");
+    expect(run({ "hide", modelsText, "packed.gr2", "Body", hideList.string(), stringsText }).exitCode == kContentExitUsage, "hide needs a destination");
+
+    for (const auto& path : { models, strings, storedPath, ownPath, objPath, piecePath, groupedPath, handPath, swapPath, posesPath, badPath, bigPath, ghostPath, clipPath, clipArchive, localPath, bothPath, localClip, hideList, emptyList, hidePath, hideArchive, boneObjPath, boneSwapPath, boneArchive })
     {
         std::filesystem::remove(path, error);
     }

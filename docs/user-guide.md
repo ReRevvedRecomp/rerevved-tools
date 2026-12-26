@@ -355,17 +355,19 @@ named without regard to ASCII letter case:
 
 The optional third path is a string archive, an FPK archive that holds
 `stringdatabase.gsd`. A GR2 entry that names its strings by index needs it.
-`skeleton` lists each skeleton with the name, parent index, transform and
-inverse world matrix of every bone. `mesh` lists each mesh with its vertex and
+`skeleton` lists each skeleton with the name, parent index, `lodError`, transform
+and inverse world matrix of every bone. `mesh` lists each mesh with its vertex and
 triangle counts, whether its vertices are `weighted`, the `minimum` and
 `maximum` of its stored positions and the bones it follows. It also reports
 `hasNormals` and `hasTextureCoordinates`, each material with its `texture` entry
 name and the `textureSource` path that name comes from, and each triangle group
 with its material index and triangle range. `clip` lists each animation with its
-duration and time step, and each track group with the codec, degree, dimension,
-knot count and control row count of every track curve. `--values` adds the
+duration and time step, and each track group with the `lodError` of every transform track that has one
+and the codec, degree, dimension, knot count and control row count of every
+track curve. `--values` adds the
 `knots` and `controls` of each curve to `clip`, and the `positions`, `normals`,
-`textureCoordinates` and `indices` of each mesh to `mesh`. This makes the output
+`textureCoordinates`, `indices`, `boneIndices` and `boneWeights` of each mesh to
+`mesh`, the last two giving four lanes per vertex. This makes the output
 much larger.
 
 `pose` places the bones of a model entry at a time in seconds of a clip entry:
@@ -447,11 +449,67 @@ The entry is the template, and the fourth argument names the mesh to swap, as
 OBJ file holds triangles with a position, texture coordinate and normal at every
 corner, in the model's bind pose. Each `g` line names the bone the faces after
 it follow, which must be one the mesh is bound to. The `mesh` command lists them
-as `boneBindings`. The destination must not exist. The output gives the
+as `boneBindings`. A line `#bone <n> <bone name>` binds position vertex n, counted
+from 1 as `v` lines are, to that bone at every corner that uses it instead of its
+face's bone, so one mesh can span two bones, such as a string whose ends follow
+different bones. Each such vertex has that one bone with full weight, and the
+bone must be bound as for `g`. A `#bone` line without a number and a name, a
+number past the last `v` line, and two lines for one vertex are refused. Other
+comments are ignored. The destination must not exist. The output gives the
 `template`, the `mesh`, the new `file`, its `vertexCount`, `triangleCount`, the
-`bones` the groups named and `bytes`. The new file keeps the template's
+`vertexBones` count of vertices that `#bone` lines named, the
+`bones` the groups and `#bone` lines named and `bytes`. The new file keeps the template's
 skeleton, other meshes and materials, so the same rights cover it as the archive
 the template came from.
+
+`hide` writes a unit model with chosen triangles of one mesh made degenerate,
+so the game draws nothing for them and nothing else changes:
+
+```powershell
+.\out\build\win-amd64-debug\rerevved-content.exe hide C:\Games\ReRevved\units.FPK archer_model.gr2 Archer C:\Work\triangles.json C:\Games\ReRevved\Pregame.FPK C:\Work\archer_noquiver.gr2
+```
+
+The entry is the model, and the third argument names the mesh, as `mesh` lists
+it. The triangles file is JSON of up to 16 MiB holding an array of triangle
+numbers, such as `[79,80,81,2040]`, counted in the order `mesh --values` and
+`obj` list the mesh's triangles. Each listed triangle gets its first index in
+all three corners. The index count, vertices, weights and bone bindings keep
+their bytes, and only the header checksum differs besides. An empty list, a
+number past the last triangle, a number listed twice, an unknown mesh and a mesh
+whose indices cannot be rewritten in place are refused, as [GR2](file-formats.md#gr2)
+describes. The destination must not exist. The output gives the `template`, the
+`mesh`, the new `file`, the count of `hiddenTriangles` and `bytes`. The new file
+keeps the model's skeleton, other meshes and materials, so the same rights cover
+it as the archive the model came from.
+
+`animate` writes a unit animation with new position and orientation tracks for
+the bones of a poses file, using an existing clip as the template:
+
+```powershell
+.\out\build\win-amd64-debug\rerevved-content.exe animate C:\Games\ReRevved\units.FPK archer_model.gr2 archer_attacka.gr2 C:\Games\ReRevved\Pregame.FPK C:\Work\poses.json C:\Work\archer_new.gr2
+```
+
+The first entry gives the skeleton, and the second is the template clip, whose
+duration, time step, names and tracks of other bones are kept. The poses file is
+JSON of up to 16 MiB: `{"frames":[{"time":0,"bones":[{"name":"Bone_root","world":[...]}]}]}`,
+with 16 numbers per `world` in the cell order `pose` prints, the translation in
+cells 12 to 14. A bone may give `local` instead, its transform in its parent's
+space in the same cell order. Its parent must be unlisted, which leaves the
+parent's track alone, or also `local`, so a chain such as an arm can be given by
+locals under an unlisted clavicle. A bone keeps its form in every frame, and a
+`world` bone's parent must be a `world` bone. The first frame is at time 0 and the last at the template's
+duration, within 0.001 seconds, and every frame lists the same bones. A template needs a curve of each codec the result uses, but one with D3K8uC8u
+and no D3K16uC16u curve, as most retail Archer clips are, still gets keyed
+positions. A listed bone without a track in
+the template, or whose matrix carries scale or shear that its track's curve does
+not, is an error that names it. [GR2](file-formats.md#gr2) describes how the
+curves are written. Each written track also takes the largest LOD error of
+its track group, because the game holds a track still while its error is below
+the allowed error, and the template's error belongs to its own motion. The
+destination must not exist. The output gives the
+`template`, the new `file`, the `frameCount`, the `replacedTracks` and `bytes`.
+The new file keeps the template's other content, so the same rights cover it as
+the archive the template came from.
 
 `figure` builds a leader figure from an artist's skinned model, with no template
 and no file from the game. See [Leader figure

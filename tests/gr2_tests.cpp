@@ -14,6 +14,7 @@
 #include <limits>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -30,6 +31,7 @@ using synthetic_gr2::EncodeOodle1;
 using synthetic_gr2::Get32;
 using synthetic_gr2::kHeaderOffset;
 using synthetic_gr2::kSectionTableOffset;
+using synthetic_gr2::kTrackLodErrors;
 using synthetic_gr2::Put32;
 
 int failures = 0;
@@ -896,12 +898,762 @@ void testWeightedWriterLimits()
     expect(failsWith(ReplaceGr2WeightedMesh(withWord(model.file, model.bowIndexCount, 0), "Bow", square), Gr2Error::InvalidMesh), "a template mesh without indices is refused");
 }
 
+void testHide()
+{
+    const auto model = BuildWeightedModel();
+    // Two triangles whose second starts at vertex 1, so a hidden triangle shows which index it keeps.
+    const Gr2WeightedMesh square{ { "String", "Grip" },
+                                  { { { 0, 0, 0 }, { 0, 0, 2 }, { 0, 0 }, { 1, 0, 0, 0 }, { 255, 0, 0, 0 } },
+                                    { { 1, 0, 0 }, { 0, 0, 2 }, { 1, 0 }, { 1, 0, 0, 0 }, { 255, 0, 0, 0 } },
+                                    { { 1, 1, 0 }, { 0, 0, 2 }, { 1, 1 }, { 1, 0, 0, 0 }, { 55, 200, 0, 0 } },
+                                    { { 0, 1, 0 }, { 0, 0, 2 }, { 0, 1 }, { 0, 0, 0, 0 }, { 255, 0, 0, 0 } } },
+                                  { 0, 1, 2, 1, 2, 3 } };
+    const auto            quad = ReplaceGr2WeightedMesh(model.file, "Bow", square);
+    expect(quad.has_value(), "a two triangle mesh is written");
+    if (!quad)
+    {
+        return;
+    }
+    const auto before = ParseGr2Document(*quad);
+    const auto hidden = HideGr2Triangles(*quad, "Bow", std::vector<std::uint32_t>{ 1 });
+    expect(before.has_value() && hidden.has_value() && hidden->size() == quad->size(), "a triangle is hidden without changing the file size");
+    if (!before || !hidden)
+    {
+        return;
+    }
+    const auto after = ParseGr2Document(*hidden);
+    expect(after.has_value() && after->meshes.size() == 2, "the file with a hidden triangle reads");
+    if (!after || after->meshes.size() != 2)
+    {
+        return;
+    }
+    const auto& bow = after->meshes[0];
+    expect(bow.indices == std::vector<std::uint32_t>{ 0, 1, 2, 1, 1, 1 } && bow.positions == before->meshes[0].positions && bow.normals == before->meshes[0].normals && bow.boneWeights == before->meshes[0].boneWeights &&
+               bow.boneIndices == before->meshes[0].boneIndices && bow.boneBindings == before->meshes[0].boneBindings && bow.groups.size() == 1 && bow.groups[0].triangleCount == 2,
+           "the listed triangle keeps its first index three times and nothing else of the mesh changes");
+    expect(after->meshes[1].indices == before->meshes[1].indices && after->meshes[1].positions == before->meshes[1].positions, "the other mesh reads as before");
+    const auto both = HideGr2Triangles(*quad, "Bow", std::vector<std::uint32_t>{ 1, 0 });
+    const auto all  = ParseGr2Document(both ? *both : std::vector<std::byte>{});
+    expect(all.has_value() && all->meshes[0].indices == std::vector<std::uint32_t>{ 0, 0, 0, 1, 1, 1 }, "triangles listed in any order are all hidden");
+    expect(HideGr2Triangles(*quad, "Bow", std::vector<std::uint32_t>{ 1 })->size() == hidden->size() && *HideGr2Triangles(*quad, "Bow", std::vector<std::uint32_t>{ 1 }) == *hidden, "hiding is deterministic");
+    std::size_t changed = 0;
+    for (std::size_t at = 0; at < quad->size(); ++at)
+    {
+        changed += (*quad)[at] != (*hidden)[at] ? 1 : 0;
+    }
+    expect(changed <= 4 + 2, "only the header checksum and the hidden indices differ");
+
+    const auto hideProblem = [&](const std::vector<std::byte>& file, std::string_view mesh, std::vector<std::uint32_t> triangles, Gr2HideProblem problem)
+    {
+        const auto result = HideGr2Triangles(file, mesh, triangles);
+        return !result.has_value() && result.error().problem == problem;
+    };
+    expect(hideProblem(*quad, "Bow", {}, Gr2HideProblem::NoTriangles), "an empty list is refused");
+    expect(hideProblem(*quad, "Bow", { 2 }, Gr2HideProblem::OutOfRange) && HideGr2Triangles(*quad, "Bow", std::vector<std::uint32_t>{ 0, 2 }).error().triangle == 2, "a triangle past the last one is refused and named");
+    expect(hideProblem(*quad, "Bow", { 0, 1, 0 }, Gr2HideProblem::Repeated) && HideGr2Triangles(*quad, "Bow", std::vector<std::uint32_t>{ 0, 1, 0 }).error().triangle == 0, "a repeated triangle is refused and named");
+    expect(hideProblem(*quad, "Arrow", { 0 }, Gr2HideProblem::UnknownMesh), "an unknown mesh is refused");
+    expect(hideProblem(withWord(model.file, model.bowIndexCount, 4), "Bow", { 0 }, Gr2HideProblem::Indices), "an index count that is not whole triangles is refused");
+    expect(hideProblem(withWord(model.file, model.bowIndexCount, 0), "Bow", { 0 }, Gr2HideProblem::Indices), "a mesh without indices is refused");
+    expect(hideProblem(withWord(model.file, model.bowIndexCount - 8, 3), "Bow", { 0 }, Gr2HideProblem::Indices), "a mesh with 32 bit indices is refused");
+    const auto stringless = BuildDocument({ .databaseCrc = 0x1234 }).file;
+    expect(!HideGr2Triangles(stringless, "Bow", std::vector<std::uint32_t>{ 0 }).has_value() && HideGr2Triangles(stringless, "Bow", std::vector<std::uint32_t>{ 0 }).error().source == Gr2Error::MissingStringDatabase, "a file without its own strings is refused");
+
+    for (const bool big : { false, true })
+    {
+        const auto file   = BuildDocument({ .bigEndian = big, .firstMeshIndex = 3 }).file;
+        const auto before = ParseGr2Document(file);
+        const auto hidden = HideGr2Triangles(file, "Body", std::vector<std::uint32_t>{ 0 });
+        const auto read   = ParseGr2Document(hidden ? *hidden : std::vector<std::byte>{});
+        expect(before.has_value() && read.has_value() && before->meshes[0].indices == std::vector<std::uint32_t>{ 3, 1, 2, 0, 2, 3 } && read->meshes[0].indices == std::vector<std::uint32_t>{ 3, 3, 3, 0, 2, 3 } && read->meshes[0].positions == before->meshes[0].positions &&
+                   read->meshes[0].boneWeights == before->meshes[0].boneWeights,
+               big ? "a triangle is hidden in a big-endian file" : "a triangle is hidden in a little-endian file");
+    }
+}
+
+void testBoneLines()
+{
+    const std::string head = "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nvn 0 0 1\n";
+    // Vertices 1 and 3 are shared by a face of each group, so each group would otherwise make its own copy.
+    const std::string faces = "g Grip\nf 1/1/1 2/2/1 3/3/1\ng String\nf 1/1/1 3/3/1 4/4/1\n";
+    const auto        plain = ParseObjWeightedMesh(head + faces);
+    expect(plain.has_value() && plain->vertices.size() == 6 && plain->overriddenVertices == 0, "without #bone lines the groups keep their own vertices");
+    const auto given = ReadObjWeightedMesh(head + "#bone 1 String\n  #bone 3\tString \r\n# bone 2 Grip\n#boner 2 Grip\n#bonus\n" + faces);
+    expect(given.has_value() && given->bones == std::vector<std::string>{ "Grip", "String" } && given->overriddenVertices == 2 && given->vertices.size() == 4 && given->indices == std::vector<std::uint16_t>{ 0, 1, 2, 0, 2, 3 },
+           "a #bone line gives every corner of its vertex one bone, which joins them across groups, and other comments are ignored");
+    if (!given)
+    {
+        return;
+    }
+    using Lanes = std::array<std::uint8_t, 4>;
+    expect(given->vertices[0].bones == Lanes{ 1, 0, 0, 0 } && given->vertices[1].bones == Lanes{ 0, 0, 0, 0 } && given->vertices[2].bones == Lanes{ 1, 0, 0, 0 } && given->vertices[3].bones == Lanes{ 1, 0, 0, 0 } && given->vertices[0].weights == Lanes{ 255, 0, 0, 0 } &&
+               given->vertices[3].position == std::array<float, 3>{ 0, 1, 0 },
+           "the named vertices follow the named bone and the others their group's");
+    const auto ungrouped = ReadObjWeightedMesh("#bone 1 Grip\n#bone 2 Grip\n#bone 3 String\n" + head + "f 1/1/1 2/2/1 3/3/1\n");
+    expect(ungrouped.has_value() && ungrouped->bones == std::vector<std::string>{ "Grip", "String" } && ungrouped->vertices.size() == 3 && ungrouped->vertices[2].bones == Lanes{ 1, 0, 0, 0 }, "a face needs no group when each of its vertices is named, and a line may come before the vertex");
+    const auto partly = ReadObjWeightedMesh(head + "#bone 1 Grip\nf 1/1/1 2/2/1 3/3/1\n");
+    expect(!partly.has_value() && partly.error() == Gr2ObjProblem::Faces, "a corner whose vertex is not named still needs a group");
+
+    const auto problem = [&](std::string_view lines)
+    {
+        const auto result = ReadObjWeightedMesh(head + std::string(lines) + faces);
+        return result.has_value() ? std::optional<Gr2ObjProblem>{} : std::optional(result.error());
+    };
+    for (const std::string_view line : { "#bone\n", "#bone 1\n", "#bone 1  \n", "#bone Grip\n", "#bone x Grip\n", "#bone 1x Grip\n", "#bone -1 Grip\n", "#bone +1 Grip\n", "#bone 1.0 Grip\n", "#bone 99999999999999999999 Grip\n" })
+    {
+        expect(problem(line) == Gr2ObjProblem::BoneLine, "a #bone line of the wrong shape is refused: " + std::string(line));
+    }
+    expect(problem("#bone 0 Grip\n") == Gr2ObjProblem::BoneVertex && problem("#bone 5 Grip\n") == Gr2ObjProblem::BoneVertex, "a vertex number outside the file's vertices is refused");
+    expect(problem("#bone 2 Grip\n#bone 2 String\n") == Gr2ObjProblem::BoneRepeated && problem("#bone 2 Grip\n#bone 2 Grip\n") == Gr2ObjProblem::BoneRepeated, "a vertex named twice is refused");
+    expect(ParseObjRigidMesh(head + "#bone x\n" + faces).has_value(), "a rigid mesh ignores #bone lines");
+
+    const auto model = BuildWeightedModel();
+    const auto read  = ReplaceGr2WeightedMesh(model.file, "Bow", *given);
+    const auto after = ParseGr2Document(read ? *read : std::vector<std::byte>{});
+    expect(after.has_value() && after->meshes[0].boneBindings == std::vector<std::string>{ "Grip", "String" } && after->meshes[0].boneIndices == std::vector<Lanes>{ { 1, 0, 0, 0 }, { 0, 0, 0, 0 }, { 1, 0, 0, 0 }, { 1, 0, 0, 0 } } &&
+               after->meshes[0].boneWeights == std::vector<Lanes>(4, Lanes{ 255, 0, 0, 0 }) && after->meshes[0].indices == std::vector<std::uint32_t>{ 0, 1, 2, 0, 2, 3 },
+           "a mesh with bones given per vertex is written and reads back with the named binding at full weight");
+}
+
+using Cells = std::array<float, 16>;
+
+// A turn about Z by an angle in degrees, scaled, with a translation, in the cell order that pose prints.
+Cells turned(double degrees, double scale, std::array<double, 3> at)
+{
+    const double angle = degrees * 3.14159265358979323846 / 180.0;
+    const double c     = std::cos(angle) * scale;
+    const double s     = std::sin(angle) * scale;
+    return { static_cast<float>(c), static_cast<float>(s), 0, 0, static_cast<float>(-s), static_cast<float>(c), 0, 0, 0, 0, static_cast<float>(scale), 0, static_cast<float>(at[0]), static_cast<float>(at[1]), static_cast<float>(at[2]), 1 };
+}
+
+Cells placed(const Cells& parent, const Cells& local)
+{
+    Cells result{};
+    for (std::size_t column = 0; column < 4; ++column)
+    {
+        for (std::size_t row = 0; row < 4; ++row)
+        {
+            for (std::size_t inner = 0; inner < 4; ++inner)
+            {
+                result[column * 4 + row] += parent[inner * 4 + row] * local[column * 4 + inner];
+            }
+        }
+    }
+    return result;
+}
+
+Gr2PoseFrame frameOf(float time, const Cells& root, const Cells& spine)
+{
+    return { time, { { "Root", root }, { "Spine", spine } } };
+}
+
+bool sameCurve(const Gr2Curve& left, const Gr2Curve& right)
+{
+    return left.codec == right.codec && left.format == right.format && left.degree == right.degree && left.dimension == right.dimension && left.knots == right.knots && left.controls == right.controls;
+}
+
+bool clipFails(const std::expected<std::vector<std::byte>, Gr2ClipError>& result, Gr2ClipProblem problem, std::string_view bone = {})
+{
+    return !result && result.error().problem == problem && result.error().bone == bone;
+}
+
+constexpr std::size_t kManyFrames = 4096;
+
+// The animation's group count, found by its duration, time step, oversampling and a count of one.
+std::vector<std::byte> withAnimationGroups(std::vector<std::byte> file, std::uint32_t count)
+{
+    constexpr std::array<unsigned char, 16> pattern{ 0x00, 0x00, 0x20, 0x40, 0x00, 0x00, 0x00, 0x3E, 0x00, 0x00, 0x80, 0x3F, 0x01, 0x00, 0x00, 0x00 };
+    const auto                              at = std::search(file.begin(), file.end(), pattern.begin(), pattern.end(), [](std::byte left, unsigned char right)
+                                                             {
+                                    return std::to_integer<unsigned char>(left) == right;
+                                                             });
+    expect(at != file.end(), "find the animation's group count");
+    if (at != file.end())
+    {
+        Put32(file, static_cast<std::uint32_t>(at - file.begin()) + 12, count, false);
+    }
+    return file;
+}
+
+void testPoseText()
+{
+    const auto poses = ParseGr2PoseFrames(R"({"extra":[1,{"a":null}],"frames":[
+        {"time":0,"bones":[{"name":"Root","world":[1,0,0,0,0,1,0,0,0,0,1,0,2,3,4,1]}]},
+        {"time":1.5,"note":true,"bones":[{"world":[1,0,0,0,0,1,0,0,0,0,1,0,2,3,4,1],"name":"Ro\u006ft"}]}]})");
+    expect(poses.has_value() && poses->size() == 2 && (*poses)[1].time == 1.5F && (*poses)[1].bones[0].name == "Root" && (*poses)[0].bones[0].world[12] == 2.0F, "pose frames are read with unknown keys skipped and escapes decoded");
+    const auto locals = ParseGr2PoseFrames(R"({"frames":[{"time":0,"bones":[{"name":"A","local":[1,0,0,0,0,1,0,0,0,0,1,0,2,3,4,1]},{"name":"B","world":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],"local":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]},{"name":"C"}]}]})");
+    expect(locals.has_value() && (*locals)[0].bones.size() == 3 && (*locals)[0].bones[0].form == Gr2PoseForm::Local && (*locals)[0].bones[0].world[12] == 2.0F && (*locals)[0].bones[1].form == Gr2PoseForm::Both && (*locals)[0].bones[2].form == Gr2PoseForm::Neither && poses->at(0).bones[0].form == Gr2PoseForm::World,
+           "a bone is read as world, local, both or neither");
+    expect(!ParseGr2PoseFrames(R"({"frames":[{"time":0,"bones":[{"name":"A","local":[1,2]}]}]})") && !ParseGr2PoseFrames(R"({"frames":[{"time":0,"bones":[{"name":"A","local":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],"local":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]}]}]})"), "a local matrix of another length or a repeated local key is refused");
+    const auto skipped = ParseGr2PoseFrames(R"({"note\u2603":"\u2603 \ud83d","frames":[{"time":-0.5e+1,"bones":[]}]})");
+    expect(skipped.has_value() && skipped->size() == 1 && (*skipped)[0].time == -5.0F, "keys and skipped strings may hold any escape, and numbers follow JSON");
+    for (const std::string_view text : { "", "{}", R"({"frames":[]} x)", R"({"frames":[{"time":0}]})", R"({"frames":[{"time":0,"bones":[{"name":"A","world":[1,2]}]}]})", R"({"frames":[{"time":0,"bones":[{"name":"A","world":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1,1]}]}]})", R"({"frames":[{"time":0,"bones":[{"world":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]}]}]})", R"({"frames":[{"time":1e999,"bones":[]}]})", R"({"frames":[],"frames":[]})", R"({"frames":[{"time":01,"bones":[]}]})", R"({"frames":[{"time":1.,"bones":[]}]})", R"({"frames":[{"time":-,"bones":[]}]})", R"({"frames":[{"time":1e,"bones":[]}]})", R"({"frames":[{"time":0,"bones":[],"x":1,"x":2}]})", R"({"a":1,"a":1,"frames":[]})", R"({"frames":[{"time":0,"bones":[{"name":"\u2603","world":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]}]}]})" })
+    {
+        expect(!ParseGr2PoseFrames(text), "pose text that is not JSON, repeats a key, or names a bone with a code point over 00FF is refused: " + std::string(text));
+    }
+}
+
+void testClipWriter()
+{
+    const std::vector<Cells>  roots{ turned(0, 1, { 1, 2, 3 }), turned(90, 1, { 4, 2, 3 }), turned(180, 1, { 4, 6, 3 }) };
+    const auto                spineLocal = turned(20, 2, { 0, 1, 0 });
+    const std::vector<float>  times{ 0.0F, 1.0F, 2.5F };
+    std::vector<Gr2PoseFrame> frames;
+    for (std::size_t index = 0; index < 3; ++index)
+    {
+        frames.push_back(frameOf(times[index], roots[index], placed(roots[index], spineLocal)));
+    }
+
+    struct Profile
+    {
+        std::string_view name;
+        DocumentOptions  options;
+    };
+
+    const std::vector<Profile> profiles{ { "little-endian", {} }, { "big-endian", { .bigEndian = true } }, { "big-endian with the template curve in the first run", { .bigEndian = true, .rootPositionInWords = true } } };
+    for (const auto& item : profiles)
+    {
+        const std::string profile(item.name);
+        const auto        file   = BuildDocument(item.options).file;
+        const auto        before = ParseGr2Document(file);
+        expect(before.has_value(), profile + ": the template reads");
+        if (!before)
+        {
+            continue;
+        }
+        const auto written = ReplaceGr2ClipPoses(file, before->skeletons[0], frames);
+        expect(written.has_value(), profile + ": poses are written");
+        if (!written)
+        {
+            continue;
+        }
+        const auto after = ParseGr2Document(*written);
+        expect(after.has_value() && after->trackGroups.size() == 1 && after->animations.size() == 1, profile + ": the written clip reads");
+        if (!after || after->trackGroups.size() != 1 || after->animations.size() != 1)
+        {
+            continue;
+        }
+        const auto& oldTracks = before->trackGroups[0].transformTracks;
+        const auto& newTracks = after->trackGroups[0].transformTracks;
+        expect(newTracks.size() == oldTracks.size() && after->animations[0].duration == 2.5F && after->animations[0].timeStep == 0.125F && after->animations[0].name == "Wave", profile + ": the animation keeps its tracks and timing");
+        expect(newTracks[0].orientation.codec == "D4nK16uC15u" && newTracks[0].orientation.degree == 1 && newTracks[0].orientation.knots.size() == 3 && newTracks[0].position.codec == "D3K16uC16u" && newTracks[0].position.format == 11 && newTracks[0].position.degree == 1,
+               profile + ": a moving bone gets keyed curves");
+        expect(newTracks[0].position.knots.size() == 3 && newTracks[0].position.knots[2] <= 2.5F && newTracks[0].position.knots[2] > 2.4999F && newTracks[0].orientation.knots[2] <= 2.5F && newTracks[0].orientation.knots[2] > 2.4999F, profile + ": the last knot is at the duration and never past it");
+        expect(newTracks[1].orientation.codec == "D4Constant32f" && newTracks[1].position.codec == "D3Constant32f", profile + ": a bone with one local value in every frame gets constant curves");
+        bool untouched = true;
+        for (std::size_t index = 0; index < oldTracks.size(); ++index)
+        {
+            untouched = untouched && newTracks[index].name == oldTracks[index].name && newTracks[index].flags == oldTracks[index].flags && sameCurve(newTracks[index].scaleShear, oldTracks[index].scaleShear);
+            untouched = untouched && (index < 2 || (sameCurve(newTracks[index].orientation, oldTracks[index].orientation) && sameCurve(newTracks[index].position, oldTracks[index].position)));
+        }
+        expect(untouched, profile + ": scale and shear curves and the tracks of unlisted bones are unchanged");
+        expect(before->trackGroups[0].transformLodErrors == std::vector<float>(kTrackLodErrors.begin(), kTrackLodErrors.end()), profile + ": the template's LOD errors read");
+        const auto& errors = after->trackGroups[0].transformLodErrors;
+        expect(errors.size() == 7 && errors[0] == 4.0F && errors[1] == 4.0F && std::equal(errors.begin() + 2, errors.end(), kTrackLodErrors.begin() + 2),
+               profile + ": a written track takes the group's largest LOD error and the others keep theirs");
+
+        const auto sample = [&](float time, const Cells& root, const Cells& spine)
+        {
+            const auto posed = PoseGr2Skeleton(after->skeletons[0], &after->trackGroups[0], time, after->animations[0].timeStep);
+            if (!posed)
+            {
+                return false;
+            }
+            for (std::size_t cell = 0; cell < 16; ++cell)
+            {
+                if (std::abs(posed->world[0][cell] - root[cell]) > 2e-3 || std::abs(posed->world[1][cell] - spine[cell]) > 2e-3)
+                {
+                    return false;
+                }
+            }
+            return true;
+        };
+        for (std::size_t index = 0; index < 3; ++index)
+        {
+            expect(sample(times[index], roots[index], placed(roots[index], spineLocal)), profile + ": the clip reads back the authored world matrices at key time " + std::to_string(index));
+        }
+        const auto middle = turned(45, 1, { 2.5, 2, 3 });
+        expect(sample(0.5F, middle, placed(middle, spineLocal)), profile + ": the clip blends neighbouring frames between key times");
+    }
+
+    // A template with D3K8uC8u curves and none of D3K16uC16u gets that codec's type, made from the D3K8uC8u one, and a keyed position that reads back.
+    for (const auto& [big, own] : { std::pair{ false, false }, { true, false }, { false, true }, { true, true } })
+    {
+        const std::string profile = std::string(big ? "big-endian" : "little-endian") + (own ? " narrow template with its types in section 6" : " narrow template");
+        const auto        file    = BuildDocument({ .bigEndian = big, .rootPositionNarrow = true, .typesInSection6 = own }).file;
+        const auto        before  = ParseGr2Document(file);
+        expect(before.has_value() && before->trackGroups[0].transformTracks[0].position.codec == "D3K8uC8u" && before->trackGroups[0].transformTracks[0].position.format == 11, profile + ": the template holds no wide vector curve");
+        if (!before)
+        {
+            continue;
+        }
+        const auto written = ReplaceGr2ClipPoses(file, before->skeletons[0], frames);
+        expect(written.has_value(), profile + ": poses are written");
+        const auto after = written ? ParseGr2Document(*written) : std::unexpected(Gr2Error::InvalidCurve);
+        expect(after.has_value(), profile + ": the written clip reads");
+        if (!after)
+        {
+            continue;
+        }
+        const auto& tracks = after->trackGroups[0].transformTracks;
+        expect(tracks[0].position.codec == "D3K16uC16u" && tracks[0].position.format == 10 && tracks[0].position.degree == 1 && tracks[0].position.knots.size() == 3 && tracks[0].orientation.codec == "D4nK16uC15u", profile + ": the position is keyed with the new type");
+        expect(tracks[1].position.codec == "D3Constant32f" && tracks[2].position.codec == before->trackGroups[0].transformTracks[2].position.codec, profile + ": other tracks keep their curves");
+        const auto& errors = after->trackGroups[0].transformLodErrors;
+        expect(errors.size() == 7 && errors[0] == 4.0F && errors[1] == 4.0F && errors[2] == kTrackLodErrors[2] && errors[6] == kTrackLodErrors[6], profile + ": written tracks take the largest LOD error");
+        for (std::size_t index = 0; index < 3; ++index)
+        {
+            const auto posed = PoseGr2Skeleton(after->skeletons[0], &after->trackGroups[0], times[index], after->animations[0].timeStep);
+            expect(posed.has_value() && std::abs(posed->world[0][12] - roots[index][12]) < 2e-3 && std::abs(posed->world[0][13] - roots[index][13]) < 2e-3, profile + ": the keyed position reads back at key time " + std::to_string(index));
+        }
+        expect(ReplaceGr2ClipPoses(*written, after->skeletons[0], frames).has_value(), profile + ": the written clip is itself a template");
+        bool unchanged = true;
+        for (std::size_t index = 2; index < tracks.size(); ++index)
+        {
+            const auto& old = before->trackGroups[0].transformTracks[index];
+            unchanged       = unchanged && tracks[index].name == old.name && sameCurve(tracks[index].orientation, old.orientation) && sameCurve(tracks[index].position, old.position) && sameCurve(tracks[index].scaleShear, old.scaleShear);
+        }
+        expect(unchanged, profile + ": the tracks of unlisted bones read back unchanged");
+        // Section 6 keeps its bytes and fixups, and its word run grows by the 6 records of the new type.
+        const auto sectionSix = [&](const std::vector<std::byte>& bytes, std::size_t field)
+        {
+            return Get32(bytes, kSectionTableOffset + 6 * synthetic_gr2::kSectionRecordBytes + field, big);
+        };
+        const auto oldSize = sectionSix(file, 8);
+        const auto newSize = sectionSix(*written, 8);
+        expect(own ? oldSize > 0 : oldSize == 0, profile + ": section 6 starts as the fixture says");
+        expect(newSize == oldSize + 192 && sectionSix(*written, 20) == newSize && sectionSix(*written, 24) == newSize, profile + ": the word run of section 6 grows to cover the new type");
+        expect(std::equal(file.begin() + sectionSix(file, 4), file.begin() + sectionSix(file, 4) + oldSize, written->begin() + sectionSix(*written, 4)), profile + ": the records of section 6 keep their bytes");
+        const auto fixups = [&](const std::vector<std::byte>& bytes)
+        {
+            std::vector<std::array<std::uint32_t, 3>> list;
+            for (std::uint32_t index = 0; index < sectionSix(bytes, 32); ++index)
+            {
+                const auto at = sectionSix(bytes, 28) + index * 12;
+                list.push_back({ Get32(bytes, at, big), Get32(bytes, at + 4, big), Get32(bytes, at + 8, big) });
+            }
+            return list;
+        };
+        const auto oldFixups = fixups(file);
+        const auto newFixups = fixups(*written);
+        expect(newFixups.size() == oldFixups.size() + 7 && std::equal(oldFixups.begin(), oldFixups.end(), newFixups.begin()), profile + ": the fixups of section 6 stay and 7 follow them");
+    }
+    const auto file     = BuildDocument().file;
+    const auto skeleton = ParseGr2Document(file)->skeletons[0];
+    const auto write    = [&](const std::vector<Gr2PoseFrame>& items, const Gr2Skeleton& rig, const std::vector<std::byte>& bytes)
+    {
+        return ReplaceGr2ClipPoses(bytes, rig, items);
+    };
+    const auto with = [&](auto change)
+    {
+        auto items = frames;
+        change(items);
+        return items;
+    };
+    expect(clipFails(write(with([](auto& items)
+                                {
+                                    items.resize(1);
+                                }),
+                           skeleton,
+                           file),
+                     Gr2ClipProblem::Frames),
+           "a single frame is refused");
+    expect(clipFails(write(with([](auto& items)
+                                {
+                                    items[0].time = 0.5F;
+                                }),
+                           skeleton,
+                           file),
+                     Gr2ClipProblem::Frames),
+           "a first frame after 0 is refused");
+    expect(clipFails(write(with([](auto& items)
+                                {
+                                    items[2].time = 2.4F;
+                                }),
+                           skeleton,
+                           file),
+                     Gr2ClipProblem::Frames),
+           "a last frame away from the duration is refused");
+    expect(write(with([](auto& items)
+                      {
+                          items[2].time = 2.4995F;
+                      }),
+                 skeleton,
+                 file)
+               .has_value(),
+           "a last frame within 0.001 seconds of the duration is accepted");
+    expect(clipFails(write(with([](auto& items)
+                                {
+                                    items[1].time = 0.0F;
+                                }),
+                           skeleton,
+                           file),
+                     Gr2ClipProblem::Frames),
+           "frames that do not increase in time are refused");
+    expect(clipFails(write(with([](auto& items)
+                                {
+                                    items[1].time = 2.4999F;
+                                }),
+                           skeleton,
+                           file),
+                     Gr2ClipProblem::Precision,
+                     "Root"),
+           "frames so close to the last one that a 16 bit knot cannot place them are refused");
+    expect(clipFails(write(with([](auto& items)
+                                {
+                                    items[1].time = 2.49999F;
+                                }),
+                           skeleton,
+                           file),
+                     Gr2ClipProblem::Frames),
+           "frames that fall on one knot are refused");
+    expect(clipFails(write(with([](auto& items)
+                                {
+                                    items[1].bones.pop_back();
+                                }),
+                           skeleton,
+                           file),
+                     Gr2ClipProblem::BonesDiffer,
+                     "Spine"),
+           "a frame that omits a bone the first one lists is refused");
+    expect(clipFails(write(with([](auto& items)
+                                {
+                                    items[1].bones.push_back({ "Hat", items[1].bones[0].world });
+                                }),
+                           skeleton,
+                           file),
+                     Gr2ClipProblem::BonesDiffer,
+                     "Hat"),
+           "a frame that lists a bone the first one lacks is refused");
+    expect(clipFails(write(with([](auto& items)
+                                {
+                                    items[1].bones[1].name = "Root";
+                                }),
+                           skeleton,
+                           file),
+                     Gr2ClipProblem::BonesDiffer,
+                     "Root"),
+           "a bone listed twice in a frame is refused");
+    expect(clipFails(write(with([](auto& items)
+                                {
+                                    items[1].bones[1].name = "Hat";
+                                }),
+                           skeleton,
+                           file),
+                     Gr2ClipProblem::BonesDiffer,
+                     "Hat"),
+           "a frame that lists another bone is refused");
+    expect(clipFails(write(with([](auto& items)
+                                {
+                                    items[1].bones[0].world[3] = 1.0F;
+                                }),
+                           skeleton,
+                           file),
+                     Gr2ClipProblem::Matrix,
+                     "Root"),
+           "a matrix that is not affine in the pose layout is refused");
+    expect(clipFails(write(with([](auto& items)
+                                {
+                                    items[0].bones[1].name = items[1].bones[1].name = items[2].bones[1].name = "Ghost";
+                                }),
+                           skeleton,
+                           file),
+                     Gr2ClipProblem::UnknownBone,
+                     "Ghost"),
+           "a bone the skeleton lacks is refused");
+    expect(clipFails(write(with([](auto& items)
+                                {
+                                    items[0].bones[1].world = turned(20, 1, { 0, 1, 0 });
+                                }),
+                           skeleton,
+                           file),
+                     Gr2ClipProblem::ScaleShear,
+                     "Spine"),
+           "a bone whose scale differs from its scale curve is refused");
+    expect(clipFails(write(with([](auto& items)
+                                {
+                                    for (auto& item : items)
+                                    {
+                                        item.bones.erase(item.bones.begin());
+                                    }
+                                }),
+                           skeleton,
+                           file),
+                     Gr2ClipProblem::MissingParent,
+                     "Spine"),
+           "a bone whose parent is not listed is refused");
+    auto taller = skeleton;
+    taller.bones.push_back(taller.bones[0]);
+    taller.bones.back().name = "Tail";
+    expect(clipFails(write(with([](auto& items)
+                                {
+                                    for (auto& item : items)
+                                    {
+                                        item.bones.push_back({ "Tail", item.bones[0].world });
+                                    }
+                                }),
+                           taller,
+                           file),
+                     Gr2ClipProblem::MissingTrack,
+                     "Tail"),
+           "a listed bone without a track is refused");
+    {
+        std::vector<Gr2PoseFrame> crowd(kManyFrames);
+        for (std::size_t index = 0; index < crowd.size(); ++index)
+        {
+            crowd[index].time = 2.5F * static_cast<float>(index) / static_cast<float>(crowd.size() - 1);
+        }
+        for (int bone = 0; bone < 3000; ++bone)
+        {
+            crowd[0].bones.push_back({ "Extra" + std::to_string(bone), frames[0].bones[0].world });
+        }
+        expect(clipFails(write(crowd, skeleton, file), Gr2ClipProblem::UnknownBone, "Extra0"), "a first frame that lists more bones than the skeleton has is refused before any frame is tabulated");
+        crowd[0].bones.assign(frames[0].bones.begin(), frames[0].bones.end());
+        expect(clipFails(write(crowd, skeleton, file), Gr2ClipProblem::BonesDiffer, "Root"), "later frames that list no bones are refused by name");
+    }
+    expect(clipFails(write(frames, skeleton, withAnimationGroups(file, 0)), Gr2ClipProblem::AnimationGroup), "a first animation that does not name exactly the first track group is refused");
+    for (const std::uint32_t twin : { 1U, 2U, 3U })
+    {
+        const auto twinned = BuildDocument({ .twinGroup = twin }).file;
+        expect(clipFails(write(frames, skeleton, twinned), Gr2ClipProblem::AnimationGroup), "an animation that names another track group of the same name as the first, or a group that shares its tracks, is refused");
+    }
+    const auto narrow = BuildDocument({ .bigEndian = true, .splitKnotElement = true }).file;
+    const auto split  = write(frames, skeleton, narrow);
+    expect(ParseGr2Document(narrow).has_value() && !split && split.error().problem == Gr2ClipProblem::Template && split.error().source == Gr2Error::UnsupportedCurve, "a template whose knot element is not one 16 bit member is refused");
+
+    const auto moving = [&](std::initializer_list<std::pair<float, float>> points)
+    {
+        std::vector<Gr2PoseFrame> items;
+        for (const auto& [time, x] : points)
+        {
+            items.push_back({ time, { { "Root", turned(0, 1, { x, 2, 3 }) } } });
+        }
+        return items;
+    };
+    expect(clipFails(write(moving({ { 0.0F, 0.0F }, { 2.4987F, 0.0F }, { 2.5F, 100.0F } }), skeleton, file), Gr2ClipProblem::Precision, "Root"), "frames whose 16 bit knots would blend the wrong values at the frame times are refused");
+    {
+        std::vector<Gr2PoseFrame> clip;
+        for (int index = 0; index <= 30; ++index)
+        {
+            clip.push_back({ 2.5F * static_cast<float>(index) / 30.0F, { { "Root", turned(3.0 * index, 1, { 100.0 * std::sin(index / 5.0), 0.5 * index, 3 }) } } });
+        }
+        expect(write(clip, skeleton, file).has_value(), "an ordinary clip of 12 frames a second is written");
+    }
+    // At this middle frame time the decoded knot is early, so the orientation error is a fixed share of the turn: 0.0005 radians at about 7.5 degrees.
+    const auto turning = [&](double degrees, float at)
+    {
+        return write(with([&](auto& items)
+                          {
+                              items.resize(3);
+                              items[1].time  = at;
+                              items[0].bones = { { "Root", turned(0, 1, { 1, 2, 3 }) } };
+                              items[1].bones = { { "Root", turned(degrees, 1, { 1, 2, 3 }) } };
+                              items[2].bones = { { "Root", turned(0, 1, { 1, 2, 3 }) } };
+                          }),
+                     skeleton,
+                     file);
+    };
+    expect(turning(7.3, 2.4981F).has_value(), "a rotation error just under 0.0005 radians is accepted");
+    expect(clipFails(turning(7.7, 2.4981F), Gr2ClipProblem::Precision, "Root"), "a rotation error just over 0.0005 radians is refused");
+    // Root turns by less than the constant tolerance between frames, which its constant curve ignores. Its child sits far from it, so the
+    // world position of the child misses by the turn times the distance although every local transform passes.
+    const auto leaning = [&](double distance)
+    {
+        const auto                turns = std::array<double, 3>{ 0.0, 0.0103, 0.0103 };
+        std::vector<Gr2PoseFrame> items;
+        for (std::size_t index = 0; index < 3; ++index)
+        {
+            const auto root = turned(turns[index], 1, { 1, 2, 3 });
+            items.push_back(frameOf(times[index], root, placed(root, turned(20, 2, { distance, 0, 0 }))));
+        }
+        return write(items, skeleton, file);
+    };
+    expect(clipFails(leaning(5000.0), Gr2ClipProblem::Precision, "Spine"), "a chain whose local transforms are close but whose world pose is not is refused");
+    expect(leaning(100.0).has_value(), "the same chain a short way out is written");
+    const auto root = Get32(file, kHeaderOffset + 32, false);
+    // A bone given by its local transform needs no listed parent, and its track is fitted by the same path as a world bone's.
+    const auto spineOnly = [&](const std::array<Cells, 3>& locals)
+    {
+        std::vector<Gr2PoseFrame> items;
+        for (std::size_t index = 0; index < 3; ++index)
+        {
+            items.push_back({ times[index], { { "Spine", locals[index], Gr2PoseForm::Local } } });
+        }
+        return items;
+    };
+    const auto constantLocal = write(spineOnly({ spineLocal, spineLocal, spineLocal }), skeleton, file);
+    const auto movingLocals  = std::array<Cells, 3>{ turned(20, 2, { 0, 1, 0 }), turned(50, 2, { 1, 2, 0 }), turned(80, 2, { 3, 2, 1 }) };
+    const auto keyedLocal    = write(spineOnly(movingLocals), skeleton, file);
+    expect(constantLocal.has_value() && keyedLocal.has_value(), "a local bone with an unlisted parent is written");
+    if (constantLocal && keyedLocal)
+    {
+        const auto before = ParseGr2Document(file);
+        for (const auto& [name, bytes, kept] : { std::tuple<std::string, const std::vector<std::byte>&, bool>{ "constant", *constantLocal, true }, { "keyed", *keyedLocal, false } })
+        {
+            const auto after = ParseGr2Document(bytes);
+            expect(before && after && after->trackGroups[0].transformTracks.size() == before->trackGroups[0].transformTracks.size(), name + " local bone: the written clip reads");
+            if (!before || !after)
+            {
+                continue;
+            }
+            const auto& oldTracks = before->trackGroups[0].transformTracks;
+            const auto& newTracks = after->trackGroups[0].transformTracks;
+            expect(sameCurve(newTracks[0].orientation, oldTracks[0].orientation) && sameCurve(newTracks[0].position, oldTracks[0].position), name + " local bone: the unlisted parent keeps its curves");
+            expect(kept ? (newTracks[1].orientation.codec == "D4Constant32f" && newTracks[1].position.codec == "D3Constant32f") : (newTracks[1].orientation.codec == "D4nK16uC15u" && newTracks[1].position.codec == "D3K16uC16u" && newTracks[1].position.knots.size() == 3),
+                   name + " local bone: identical local cells give constant curves, moving ones keyed curves");
+            for (std::size_t index = 0; index < 3; ++index)
+            {
+                const auto posed = PoseGr2Skeleton(after->skeletons[0], &after->trackGroups[0], times[index], after->animations[0].timeStep);
+                expect(posed.has_value(), name + " local bone: the clip poses");
+                if (!posed)
+                {
+                    continue;
+                }
+                const auto want = placed(posed->world[0], kept ? spineLocal : movingLocals[index]);
+                bool       same = true;
+                for (std::size_t cell = 0; cell < 16; ++cell)
+                {
+                    same = same && std::abs(posed->world[1][cell] - want[cell]) <= 2e-3;
+                }
+                expect(same, name + " local bone: the posed world is the parent's world times the authored local at key time " + std::to_string(index));
+            }
+        }
+    }
+    const auto formChange = [&](auto change)
+    {
+        auto items = frames;
+        change(items);
+        return write(items, skeleton, file);
+    };
+    expect(clipFails(formChange([](auto& items)
+                                {
+                                    for (auto& item : items)
+                                    {
+                                        item.bones[1].form = Gr2PoseForm::Both;
+                                    }
+                                }),
+                     Gr2ClipProblem::PoseForm,
+                     "Spine"),
+           "a bone that gives both world and local is refused");
+    expect(clipFails(formChange([](auto& items)
+                                {
+                                    for (auto& item : items)
+                                    {
+                                        item.bones[1].form = Gr2PoseForm::Neither;
+                                    }
+                                }),
+                     Gr2ClipProblem::PoseForm,
+                     "Spine"),
+           "a bone that gives neither world nor local is refused");
+    expect(clipFails(formChange([](auto& items)
+                                {
+                                    items[1].bones[1].form = Gr2PoseForm::Local;
+                                }),
+                     Gr2ClipProblem::PoseForm,
+                     "Spine"),
+           "a bone whose form changes between frames is refused");
+    expect(clipFails(formChange([](auto& items)
+                                {
+                                    for (auto& item : items)
+                                    {
+                                        item.bones[1].form = Gr2PoseForm::Local;
+                                    }
+                                }),
+                     Gr2ClipProblem::PoseForm,
+                     "Spine"),
+           "a local bone whose parent is listed is refused");
+    expect(clipFails(formChange([](auto& items)
+                                {
+                                    for (auto& item : items)
+                                    {
+                                        item.bones[0].form = Gr2PoseForm::Local;
+                                    }
+                                }),
+                     Gr2ClipProblem::PoseForm,
+                     "Spine"),
+           "a world bone under a local bone is refused");
+    expect(clipFails(write(spineOnly({ spineLocal, spineLocal, spineLocal }), skeleton, withWord(file, root + 12, 0)), Gr2ClipProblem::NoAnimation), "a local bone gets the template checks too");
+    // Local bones may stand on local bones. Three in a chain under the unlisted Root are keyed, and each world follows its parent's.
+    {
+        const auto chainFile = BuildDocument({ .handParent = 2, .fourthBone = "Jaw" }).file;
+        const auto chainDoc  = ParseGr2Document(chainFile);
+        expect(chainDoc.has_value(), "the chain template reads");
+        const auto scaled = [&](std::string_view name, float time, const Cells& turn)
+        {
+            const auto&          track = *std::ranges::find(chainDoc->trackGroups[0].transformTracks, name, &Gr2TransformTrack::name);
+            std::array<float, 9> scale{};
+            expect(EvaluateGr2Curve(track.scaleShear, time, chainDoc->animations[0].timeStep, scale).has_value(), "the scale curve evaluates");
+            Cells result = turn;
+            for (std::size_t row = 0; row < 3; ++row)
+            {
+                for (std::size_t column = 0; column < 3; ++column)
+                {
+                    result[column * 4 + row] = 0;
+                    for (std::size_t inner = 0; inner < 3; ++inner)
+                    {
+                        result[column * 4 + row] += turn[inner * 4 + row] * scale[inner * 3 + column];
+                    }
+                }
+            }
+            return result;
+        };
+        std::vector<Gr2PoseFrame>           items;
+        std::array<std::array<Cells, 3>, 3> chain{};
+        for (std::size_t index = 0; index < 3; ++index)
+        {
+            const auto at   = times[index];
+            const auto step = static_cast<double>(index);
+            chain[index]    = { scaled("Spine", at, turned(15 + 30 * step, 1, { step, 1, 0 })), scaled("Head", at, turned(40 - 10 * step, 1, { 1, step, 2 })), scaled("Jaw", at, turned(5 + 25 * step, 1, { 2, 1, step })) };
+            items.push_back({ at, { { "Spine", chain[index][0], Gr2PoseForm::Local }, { "Head", chain[index][1], Gr2PoseForm::Local }, { "Jaw", chain[index][2], Gr2PoseForm::Local } } });
+        }
+        const auto chained = ReplaceGr2ClipPoses(chainFile, chainDoc->skeletons[0], items);
+        expect(chained.has_value(), "a local chain under an unlisted parent is written");
+        const auto after = ParseGr2Document(chained ? *chained : std::vector<std::byte>{});
+        for (std::size_t index = 0; chained && after && index < 3; ++index)
+        {
+            const auto posed = PoseGr2Skeleton(after->skeletons[0], &after->trackGroups[0], times[index], after->animations[0].timeStep);
+            expect(posed.has_value(), "the chain poses");
+            if (!posed)
+            {
+                continue;
+            }
+            auto world = posed->world[0];
+            bool same  = true;
+            for (std::size_t bone = 0; bone < 3; ++bone)
+            {
+                world = placed(world, chain[index][bone]);
+                for (std::size_t cell = 0; cell < 16; ++cell)
+                {
+                    same = same && std::abs(posed->world[bone + 1][cell] - world[cell]) <= 2e-3;
+                }
+            }
+            expect(same, "each bone of the local chain poses to its authored local times its parent's world at key time " + std::to_string(index));
+        }
+    }
+    // A local parent whose turn is too small for its curve to keep moves a local child far from it, which only the world check sees.
+    const auto drifting = [&](double distance)
+    {
+        const auto                turns = std::array<double, 3>{ 0.0, 0.0103, 0.0103 };
+        std::vector<Gr2PoseFrame> items;
+        for (std::size_t index = 0; index < 3; ++index)
+        {
+            items.push_back({ times[index], { { "Root", turned(turns[index], 1, { 1, 2, 3 }), Gr2PoseForm::Local }, { "Spine", turned(20, 2, { distance, 0, 0 }), Gr2PoseForm::Local } } });
+        }
+        return write(items, skeleton, file);
+    };
+    expect(clipFails(drifting(5000.0), Gr2ClipProblem::Precision, "Spine"), "a local child far from a local parent whose turn was dropped is refused");
+    expect(drifting(100.0).has_value(), "the same local chain a short way out is written");
+    expect(write(frames, skeleton, BuildDocument({ .databaseCrc = 1 }).file).error().problem == Gr2ClipProblem::Template, "a template that needs a string database is refused");
+    expect(clipFails(write(frames, skeleton, withWord(file, root + 12, 0)), Gr2ClipProblem::NoAnimation), "a template without a track group is refused");
+    expect(!Gr2ClipErrorMessage({ Gr2ClipProblem::MissingTrack, Gr2Error::InvalidCurve, "Tail" }).empty() && Gr2ClipErrorMessage({ Gr2ClipProblem::MissingTrack, Gr2Error::InvalidCurve, "Tail" }).contains("Tail"), "an error message names the bone");
+}
+
 int main()
 {
     testReaderLimits();
     testWriterLimits();
     testRigidWriterLimits();
     testWeightedWriterLimits();
+    testHide();
+    testBoneLines();
     testWeightedMesh();
     testRigidPiece();
     testProfiles();
@@ -913,5 +1665,7 @@ int main()
     testOodle1();
     testCurveEvaluation();
     testPose();
+    testPoseText();
+    testClipWriter();
     return failures == 0 ? 0 : 1;
 }

@@ -601,6 +601,10 @@ Gr2Skeleton readSkeleton(Reader& reader, Reference object, Reference type)
         std::copy_n(values.begin() + 3, 4, item.transform.orientation.begin());
         std::copy_n(values.begin() + 7, 9, item.transform.scaleShear.begin());
         std::ranges::copy(reader.Floats(at(base, inverse), 16), item.inverseWorld.begin());
+        if (const auto* error = bone.TryFind("LODError"); error != nullptr && error->type == kMemberReal32)
+        {
+            item.lodError = reader.image.F32(at(base, error->offset));
+        }
         if (item.parentIndex < -1 || item.parentIndex >= static_cast<std::int64_t>(count))
         {
             fail(Gr2Error::InvalidSkeleton);
@@ -905,6 +909,11 @@ Gr2TrackGroup readTrackGroup(Reader& reader, Reference object, Reference type)
         item.position    = readCurve(reader, base, track, "PositionCurve", 3);
         item.scaleShear  = readCurve(reader, base, track, "ScaleShearCurve", 9);
         group.transformTracks.push_back(std::move(item));
+    }
+    if (const auto* errors = layout.TryFind("TransformLODErrors"); errors != nullptr && errors->type == kMemberReferenceToArray)
+    {
+        const auto [items, start] = reader.Array(object, *errors, kGr2MaximumTracks);
+        group.transformLodErrors  = reader.Floats(start, items);
     }
     return group;
 }

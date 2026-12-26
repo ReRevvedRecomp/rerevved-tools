@@ -8,7 +8,7 @@ ReRevved Tools can parse that file.
 |---|---|
 | FPK | Version 6 indexing, selected entry extraction, and embedded document opening from a validated entry |
 | Asset manifest | Strict XML subset listing through `rerevved-content` |
-| GR2 | Skeleton, mesh, track and animation listing through `rerevved-content`, for version 7 files. Rewriting with stored sections, with own strings, a rigid piece with another mesh, a model with one weighted mesh swapped. Mesh export to Wavefront OBJ |
+| GR2 | Skeleton, mesh, track and animation listing through `rerevved-content`, for version 7 files. Rewriting with stored sections, with own strings, a rigid piece with another mesh, a model with one weighted mesh swapped, a model with triangles of a mesh hidden, a clip with new position and orientation tracks. Mesh export to Wavefront OBJ |
 | Leader figure | A skinned glTF binary and PNG textures to a model, manifest, DDS textures and dlc.fpk through `rerevved-content figure` |
 | Civilization package | New package folders, limit checks, PNG to DDS image writing, MP3 to music file writing and a preview sheet through `rerevved-content` |
 | DDS | Standard and DX10 metadata parsing. Legacy 32 bit RGB/RGBA and DXT1/3/5 preview with mip levels |
@@ -210,11 +210,110 @@ four binding boxes of one retail unit model's weighted bow mesh equal bounds
 computed this way. The game was observed to draw a unit body written this way,
 served under a new name, with the swapped mesh in the hands.
 
+`HideGr2Triangles` writes a model again with chosen triangles of one mesh, found
+by name, made degenerate: all three of a triangle's indices become its first.
+Triangle n is the 16 bit indices 3n to 3n+2 of the mesh's `Indices16`, the order
+`mesh` lists them in. The index count, vertices, weights, bone bindings and
+every other byte stay as they are, so only the indices and the header checksum
+differ. The file must hold its own strings. The mesh must keep its indices in
+`Indices16` alone, with `Indices` empty, a count of whole triangles, the run
+inside its section and, in a big-endian file, outside the 32 bit word run, and
+no other mesh may share its topology. An empty list, a triangle number past the
+last, a number listed twice and an unknown or ambiguous mesh name are refused.
+
+`ParseGr2TriangleList` reads the list of triangle numbers as JSON, an array of
+whole numbers without signs, fractions or exponents, up to a million of them.
+
 `ParseObjWeightedMesh` reads OBJ text as `ParseObjRigidMesh` does, with each
 face following one bone as a whole: the bone the last `g` line before it names,
 which is the rest of that line and may hold spaces. A face before any `g` line,
 or after a bare `g`, is refused. Corners in different groups do not share a
-vertex. `ParseObjRigidMesh` ignores `g` lines.
+vertex. A comment line `#bone <n> <bone name>`, with the position vertex number
+n counted from 1 as `v` lines are and the rest of the line as the name, gives
+that position vertex the named bone with full weight at every corner that uses
+it, instead of its face's bone. A corner whose vertex has such a line needs no
+`g` line, and corners of the vertex that agree in texture coordinate and normal
+share one vertex whatever their groups. `ReadObjWeightedMesh` refuses a `#bone`
+line without a whole number and a name after the word, a number of 0 or past the
+last `v` line, and two lines for one position vertex, and reports which. Other
+comments, including `#boner` and `# bone`, are ignored. The mesh's
+`overriddenVertices` counts the position vertices that `#bone` lines name.
+`ParseObjRigidMesh` ignores `g` and `#bone` lines.
+
+`ReplaceGr2ClipPoses` writes a clip again with new position and orientation
+curves for the bones of a list of poses, using a file with its own strings as
+the template. The template must hold one animation and one track group, and the
+animation must name exactly that group, which is the clip that `pose` and `clip`
+read. A pose frame is a time in seconds and
+one matrix per bone in the cell order `pose` prints, with the translation in
+cells 12 to 14. A bone gives exactly one of `world`, its world matrix, or `local`,
+its transform in its parent's space, and keeps that form in every frame; giving
+both, neither, or changing form is an error that names the bone. The first frame is within 0.001 seconds of 0 and the last
+within 0.001 seconds of the animation's duration, and the writer moves them onto
+0 and the duration. There are 2 to 4096 frames, times increase strictly in
+between, and every frame lists the same bones, at least one, each a bone of the skeleton, so no frame lists more bones than
+the skeleton holds. A listed bone needs a transform track of its name. A world bone needs its parent
+listed unless it is a root, and that parent must be a world bone too, so a world
+bone under a local bone is an error. A local bone's parent must be unlisted or a
+local bone, so a local bone under a listed world bone is an error too, and an unlisted parent keeps its curves. A world bone's local transform is its parent's
+inverse world matrix times its own, and a local bone's is the matrix given, and the track's scale and shear curve, read
+at the frame time, is divided out of its 3 x 3 block. A remainder that is not a
+rotation to within 0.001 is an error that names the bone. Quaternions are made
+sign-continuous from frame to frame. A track whose local orientation or position
+is the same in every frame within 0.0001 gets a `D4Constant32f` or
+`D3Constant32f` curve when the template holds that codec, and any other gets a
+degree 1 `D4nK16uC15u` or `D3K16uC16u` curve with one knot per frame, which the
+reader evaluates as linear blends of neighbouring frames. Each curve is built
+from the template's own curve of its codec, which gives its type and its object
+layout, and the template must hold one of every codec but D3K16uC16u that the
+result uses. A template with no D3K16uC16u curve, which most retail Archer clips
+are, gets a position keyed when its D3K8uC8u and D4nK16uC15u curves are present:
+the writer adds the type `CurveDataHeader_D3K16uC16u` to the types, with the
+members of the D3K8uC8u type except that `KnotsControls` takes the 16 bit element
+type of D4nK16uC15u, and its curves carry format 10. Retail files declare the two
+types alike in that way. The type's member records are appended to the section that
+holds the curve types, number 6, which must be all 32 bit words, as retail files
+store it, and the name string follows the other strings. No marshalling is needed
+for the records, since the section is swapped as words, and the section's word run is
+widened to cover them. A keyed curve must not point at
+anything but its value array, whose element must be one unsigned 16 bit member.
+A constant curve holds its float controls inline. A 15 bit quaternion stores each component in the
+narrowest of the eight range table rows that holds its values over all frames,
+and a vector curve scales each axis to the range of its values. Knots are 16 bit
+values of a scale chosen so that the last decodes closest to the duration, and
+frames whose knots would fall together are refused. The written file is then read
+back as the reader reads it, and every frame's local position and orientation
+are compared with their targets. A position may differ on each axis by one
+thousandth of that axis's range over the frames plus 0.001, and an orientation by
+0.0005 radians of rotation. The skeleton is also posed from the written curves, and the world matrix of
+each listed bone may differ from the expected one by 0.05 in translation and
+0.002 in each other cell, which catches local errors that add up down a chain. A
+world bone's expected matrix is the authored one. A local bone's is its authored
+local matrix times its parent's expected world matrix, and for an unlisted
+parent that is the world matrix posed from the written file.
+A larger difference, which frames too close in time or values too far apart for
+16 bit knots and controls cause, is an error that names the bone. A retail clip
+of 77 tracks written with 27 frames used under one twentieth of the position
+tolerance, about one seventh of the orientation tolerance and under one tenth
+of the world tolerances. Scale and
+shear curves, tracks of unlisted bones, vector tracks, text tracks, the
+animation's duration, time step and names stay as they are. The curve objects
+and their value arrays are added at the end of the section that holds the track
+objects, the track's curve slots point at them, and the old curve data stays in
+place unused. Each new object is built from the template curve as the reader
+sees it, wherever the template keeps it, and stored for the end of the section.
+A big-endian template gets a marshalling fixup for each new object. The `clip`
+and `pose` commands read such a file, and a retail clip of 77 tracks written with
+27 frames reads back through `pose` within 0.01 world units and 0.0002 per
+rotation cell of the authored matrices at the frame times. The game has not been
+observed to play one.
+
+`ParseGr2PoseFrames` reads the JSON text
+`{"frames":[{"time":0,"bones":[{"name":"Root","world":[...16 numbers]}]}]}`,
+where a bone may give `local` instead of `world`; a bone with both or neither is
+read and refused by the writer. Other keys are skipped, whatever their values. Numbers follow the JSON grammar
+and must be finite. A matrix of any other length, a key repeated in any object, a
+bone name with a code point over 00FF, or text after the document is refused.
 
 Objects are read through the type definitions stored in the file. Members are
 found by name and member type, and a missing member is an error. A file with a

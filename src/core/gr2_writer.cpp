@@ -1,6 +1,7 @@
 #include "gr2_writer.h"
 
 #include "gr2_image.h"
+#include "gr2_pose.h"
 #include "oodle1.h"
 
 #include <algorithm>
@@ -9,11 +10,15 @@
 #include <charconv>
 #include <cmath>
 #include <cstdint>
+#include <format>
 #include <functional>
 #include <iterator>
 #include <map>
 #include <optional>
+#include <ranges>
+#include <span>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -1359,6 +1364,9 @@ struct ObjFaces
     std::vector<std::array<float, 2>>       coordinates;
     std::vector<std::string>                groups;
     std::vector<std::array<std::size_t, 4>> corners;
+    // The position number and bone name of each #bone line, and whether one was not of that shape.
+    std::vector<std::pair<std::size_t, std::string>> boneLines;
+    bool                                             badBoneLine = false;
 };
 
 std::optional<ObjFaces> readObj(std::string_view text)
@@ -1376,7 +1384,8 @@ std::optional<ObjFaces> readObj(std::string_view text)
         auto       line = text.substr(0, end);
         text.remove_prefix(end == std::string_view::npos ? text.size() : end + 1);
         std::vector<std::string_view> words;
-        auto                          rest = line;
+        const auto                    whole = line;
+        auto                          rest  = line;
         while (true)
         {
             const auto begin = line.find_first_not_of(" \t\r");
@@ -1394,6 +1403,26 @@ std::optional<ObjFaces> readObj(std::string_view text)
         }
         if (words.empty())
         {
+            const auto begin   = whole.find_first_not_of(" \t\r");
+            const auto comment = begin == std::string_view::npos ? std::string_view{} : whole.substr(begin);
+            if (comment.starts_with("#bone") && (comment.size() == 5 || comment[5] == ' ' || comment[5] == '\t' || comment[5] == '\r'))
+            {
+                auto fields = comment.substr(5);
+                fields.remove_prefix(std::min(fields.find_first_not_of(" \t\r"), fields.size()));
+                const auto  stop   = fields.find_first_of(" \t\r");
+                const auto  name   = stop == std::string_view::npos ? std::string_view{} : fields.substr(stop);
+                const auto  from   = name.find_first_not_of(" \t\r");
+                std::size_t vertex = 0;
+                const auto  read   = std::from_chars(fields.data(), fields.data() + std::min(stop, fields.size()), vertex);
+                if (from == std::string_view::npos || read.ec != std::errc{} || read.ptr != fields.data() + stop)
+                {
+                    obj.badBoneLine = true;
+                }
+                else
+                {
+                    obj.boneLines.emplace_back(vertex, std::string(name.substr(from, name.find_last_not_of(" \t\r") - from + 1)));
+                }
+            }
             continue;
         }
         if (words[0] == "g")
@@ -1514,26 +1543,1895 @@ std::optional<Gr2RigidMesh> ParseObjRigidMesh(std::string_view text)
     return mesh;
 }
 
-std::optional<Gr2WeightedMesh> ParseObjWeightedMesh(std::string_view text)
+std::expected<Gr2WeightedMesh, Gr2ObjProblem> ReadObjWeightedMesh(std::string_view text)
 {
-    const auto obj = readObj(text);
-    if (!obj || obj->groups.size() > kGr2MaximumBoneBindings || std::ranges::any_of(obj->corners, [](const std::array<std::size_t, 4>& corner)
-                                                                                    {
-                                                                                        return corner[3] == 0;
-                                                                                    }))
+    auto obj = readObj(text);
+    if (!obj)
     {
-        return std::nullopt;
+        return std::unexpected(Gr2ObjProblem::Faces);
+    }
+    if (obj->badBoneLine)
+    {
+        return std::unexpected(Gr2ObjProblem::BoneLine);
+    }
+    // The bone a position vertex is given, as a group number from 1, or 0.
+    std::vector<std::size_t> given(obj->positions.size() + 1, 0);
+    for (const auto& [vertex, name] : obj->boneLines)
+    {
+        if (vertex == 0 || vertex > obj->positions.size())
+        {
+            return std::unexpected(Gr2ObjProblem::BoneVertex);
+        }
+        if (given[vertex] != 0)
+        {
+            return std::unexpected(Gr2ObjProblem::BoneRepeated);
+        }
+        auto found = std::ranges::find(obj->groups, name);
+        if (found == obj->groups.end())
+        {
+            found = obj->groups.insert(obj->groups.end(), name);
+        }
+        given[vertex] = static_cast<std::size_t>(found - obj->groups.begin()) + 1;
+    }
+    // A given bone replaces the face's, so every corner of that vertex shares the one bone.
+    for (auto& corner : obj->corners)
+    {
+        corner[3] = given[corner[0]] != 0 ? given[corner[0]] : corner[3];
+    }
+    if (obj->groups.size() > kGr2MaximumBoneBindings || std::ranges::any_of(obj->corners, [](const std::array<std::size_t, 4>& corner)
+                                                                            {
+                                                                                return corner[3] == 0;
+                                                                            }))
+    {
+        return std::unexpected(Gr2ObjProblem::Faces);
     }
     Gr2WeightedMesh mesh;
-    mesh.bones = obj->groups;
+    mesh.bones              = obj->groups;
+    mesh.overriddenVertices = static_cast<std::uint32_t>(obj->boneLines.size());
     if (!shareCorners<4>(*obj, mesh, [&](const std::array<std::size_t, 4>& corner)
                          {
                              return Gr2WeightedVertex{ obj->positions[corner[0] - 1], obj->normals[corner[2] - 1], obj->coordinates[corner[1] - 1], { static_cast<std::uint8_t>(corner[3] - 1), 0, 0, 0 }, { 255, 0, 0, 0 } };
                          }))
     {
-        return std::nullopt;
+        return std::unexpected(Gr2ObjProblem::Faces);
     }
     return mesh;
+}
+
+std::optional<Gr2WeightedMesh> ParseObjWeightedMesh(std::string_view text)
+{
+    auto mesh = ReadObjWeightedMesh(text);
+    return mesh ? std::optional(std::move(*mesh)) : std::nullopt;
+}
+
+namespace
+{
+
+class PoseText
+{
+public:
+    explicit PoseText(std::string_view text)
+    : text(text)
+    {
+    }
+
+    std::optional<std::vector<Gr2PoseFrame>> Read()
+    {
+        std::vector<Gr2PoseFrame> frames;
+        bool                      found = false;
+        const bool                valid = object([&](const std::string& key)
+                                                 {
+                                      if (key != "frames")
+                                      {
+                                          return skip(0);
+                                      }
+                                      if (found)
+                                      {
+                                          return false;
+                                      }
+                                      found = true;
+                                      return array([&]
+                                                   {
+                                                       Gr2PoseFrame frame;
+                                                       if (!readFrame(frame))
+                                                       {
+                                                           return false;
+                                                       }
+                                                       frames.push_back(std::move(frame));
+                                                       return true;
+                                                   });
+                                                 });
+        skipSpace();
+        if (!valid || !found || position != text.size())
+        {
+            return std::nullopt;
+        }
+        return frames;
+    }
+
+private:
+    void skipSpace()
+    {
+        while (position < text.size() && (text[position] == ' ' || text[position] == '\t' || text[position] == '\r' || text[position] == '\n'))
+        {
+            ++position;
+        }
+    }
+
+    bool take(char ch)
+    {
+        skipSpace();
+        if (position < text.size() && text[position] == ch)
+        {
+            ++position;
+            return true;
+        }
+        return false;
+    }
+
+    template <typename Member>
+    bool object(Member&& member)
+    {
+        if (!take('{'))
+        {
+            return false;
+        }
+        if (take('}'))
+        {
+            return true;
+        }
+        std::unordered_set<std::string> keys;
+        do
+        {
+            std::string key;
+            if (!string(key, false) || !keys.insert(key).second || !take(':') || !member(key))
+            {
+                return false;
+            }
+        } while (take(','));
+        return take('}');
+    }
+
+    template <typename Element>
+    bool array(Element&& element)
+    {
+        if (!take('['))
+        {
+            return false;
+        }
+        if (take(']'))
+        {
+            return true;
+        }
+        do
+        {
+            if (!element())
+            {
+                return false;
+            }
+        } while (take(','));
+        return take(']');
+    }
+
+    // A stored name takes one byte per \u escape, as the content commands write names, so it must be at most 00FF.
+    // Other text, such as keys and skipped values, may hold any escape and keeps its code point as UTF-8.
+    bool string(std::string& value, bool name)
+    {
+        if (!take('"'))
+        {
+            return false;
+        }
+        while (position < text.size())
+        {
+            const auto ch = text[position++];
+            if (ch == '"')
+            {
+                return true;
+            }
+            if (static_cast<unsigned char>(ch) < 0x20)
+            {
+                return false;
+            }
+            if (ch != '\\')
+            {
+                value.push_back(ch);
+                continue;
+            }
+            if (position >= text.size())
+            {
+                return false;
+            }
+            const auto                 escape = text[position++];
+            constexpr std::string_view plain  = "\"\\/";
+            if (plain.find(escape) != std::string_view::npos)
+            {
+                value.push_back(escape);
+            }
+            else if (escape == 'u')
+            {
+                std::uint32_t code = 0;
+                const auto    read = position + 4 <= text.size() ? std::from_chars(text.data() + position, text.data() + position + 4, code, 16) : std::from_chars_result{ nullptr, std::errc::invalid_argument };
+                if (read.ec != std::errc{} || read.ptr != text.data() + position + 4 || (name && code > 0xFF))
+                {
+                    return false;
+                }
+                position += 4;
+                if (name || code <= 0xFF)
+                {
+                    value.push_back(static_cast<char>(code));
+                }
+                else
+                {
+                    value.push_back(static_cast<char>(code < 0x800 ? 0xC0 | (code >> 6) : 0xE0 | (code >> 12)));
+                    if (code >= 0x800)
+                    {
+                        value.push_back(static_cast<char>(0x80 | ((code >> 6) & 0x3F)));
+                    }
+                    value.push_back(static_cast<char>(0x80 | (code & 0x3F)));
+                }
+            }
+            else
+            {
+                constexpr std::string_view named = "bfnrt";
+                constexpr std::string_view bytes = "\b\f\n\r\t";
+                const auto                 found = named.find(escape);
+                if (found == std::string_view::npos)
+                {
+                    return false;
+                }
+                value.push_back(bytes[found]);
+            }
+        }
+        return false;
+    }
+
+    bool number(double& value)
+    {
+        skipSpace();
+        const auto start  = position;
+        const auto digits = [&]
+        {
+            const auto first = position;
+            while (position < text.size() && text[position] >= '0' && text[position] <= '9')
+            {
+                ++position;
+            }
+            return position - first;
+        };
+        if (position < text.size() && text[position] == '-')
+        {
+            ++position;
+        }
+        const auto whole = position;
+        if (digits() == 0 || (text[whole] == '0' && position - whole > 1))
+        {
+            return false;
+        }
+        if (position < text.size() && text[position] == '.')
+        {
+            ++position;
+            if (digits() == 0)
+            {
+                return false;
+            }
+        }
+        if (position < text.size() && (text[position] == 'e' || text[position] == 'E'))
+        {
+            ++position;
+            if (position < text.size() && (text[position] == '+' || text[position] == '-'))
+            {
+                ++position;
+            }
+            if (digits() == 0)
+            {
+                return false;
+            }
+        }
+        const auto read = std::from_chars(text.data() + start, text.data() + position, value);
+        return read.ec == std::errc{} && read.ptr == text.data() + position && std::isfinite(value);
+    }
+
+    bool skip(std::uint32_t depth)
+    {
+        skipSpace();
+        if (depth > 16 || position >= text.size())
+        {
+            return false;
+        }
+        if (text[position] == '{')
+        {
+            return object([&](const std::string&)
+                          {
+                              return skip(depth + 1);
+                          });
+        }
+        if (text[position] == '[')
+        {
+            return array([&]
+                         {
+                             return skip(depth + 1);
+                         });
+        }
+        if (text[position] == '"')
+        {
+            std::string ignored;
+            return string(ignored, false);
+        }
+        for (const std::string_view word : { "true", "false", "null" })
+        {
+            if (text.substr(position).starts_with(word))
+            {
+                position += word.size();
+                return true;
+            }
+        }
+        double ignored = 0.0;
+        return number(ignored);
+    }
+
+    bool readBone(Gr2PosedBone& bone)
+    {
+        bool       named  = false;
+        bool       placed = false;
+        bool       local  = false;
+        const bool valid  = object([&](const std::string& key)
+                                   {
+                                      if (key == "name")
+                                      {
+                                          if (named)
+                                          {
+                                              return false;
+                                          }
+                                          named = true;
+                                          return string(bone.name, true);
+                                      }
+                                      if (key != "world" && key != "local")
+                                      {
+                                          return skip(0);
+                                      }
+                                      if (key == "world" ? placed : local)
+                                      {
+                                          return false;
+                                      }
+                                      (key == "world" ? placed : local) = true;
+                                      std::size_t cell                  = 0;
+                                      return array([&]
+                                                   {
+                                                       double value = 0.0;
+                                                       if (cell >= bone.world.size() || !number(value))
+                                                       {
+                                                           return false;
+                                                       }
+                                                       bone.world[cell] = static_cast<float>(value);
+                                                       return std::isfinite(bone.world[cell++]);
+                                                   }) &&
+                                             cell == bone.world.size();
+                                   });
+        bone.form         = placed && local ? Gr2PoseForm::Both : local ? Gr2PoseForm::Local
+                                                              : placed  ? Gr2PoseForm::World
+                                                                        : Gr2PoseForm::Neither;
+        return valid && named;
+    }
+
+    bool readFrame(Gr2PoseFrame& frame)
+    {
+        bool       timed  = false;
+        bool       listed = false;
+        const bool valid  = object([&](const std::string& key)
+                                   {
+                                      if (key == "time")
+                                      {
+                                          double value = 0.0;
+                                          if (timed || !number(value))
+                                          {
+                                              return false;
+                                          }
+                                          timed      = true;
+                                          frame.time = static_cast<float>(value);
+                                          return std::isfinite(frame.time);
+                                      }
+                                      if (key != "bones")
+                                      {
+                                          return skip(0);
+                                      }
+                                      if (listed)
+                                      {
+                                          return false;
+                                      }
+                                      listed = true;
+                                      return array([&]
+                                                   {
+                                                       Gr2PosedBone bone;
+                                                       if (!readBone(bone))
+                                                       {
+                                                           return false;
+                                                       }
+                                                       frame.bones.push_back(std::move(bone));
+                                                       return true;
+                                                   });
+                                   });
+        return valid && timed && listed;
+    }
+
+    std::string_view text;
+    std::size_t      position = 0;
+};
+
+using Matrix3 = std::array<double, 9>;
+using Matrix4 = std::array<double, 16>;
+
+constexpr float  kPoseTimeTolerance = 0.001F;
+constexpr double kCellTolerance     = 1e-3;
+constexpr double kConstantTolerance = 1e-4;
+// What the written curves may differ from the authored local transforms at the frame times, as the reader decodes them: a position
+// by this fraction of its axis range plus a floor, an orientation by this rotation angle in radians. The world matrix of every listed
+// bone may then differ from the authored one by this much in translation and in each cell.
+constexpr double           kPositionRelativeTolerance = 1e-3;
+constexpr double           kPositionAbsoluteTolerance = 1e-3;
+constexpr double           kOrientationTolerance      = 5e-4;
+constexpr double           kWorldTranslationTolerance = 0.05;
+constexpr double           kWorldCellTolerance        = 2e-3;
+constexpr std::size_t      kMaximumPoseFrames         = 4096;
+constexpr std::int64_t     kMaximumQuantized          = 65535;
+constexpr std::string_view kCurvePrefix               = "CurveDataHeader_";
+
+struct ClipFailure
+{
+    Gr2ClipProblem problem;
+    std::string    bone;
+};
+
+[[noreturn]] void clipFail(Gr2ClipProblem problem, std::string bone = {})
+{
+    throw ClipFailure{ problem, std::move(bone) };
+}
+
+void put16(std::vector<std::byte>& bytes, std::size_t offset, std::uint32_t value, bool bigEndian)
+{
+    for (std::size_t byte = 0; byte < 2; ++byte)
+    {
+        bytes[offset + byte] = static_cast<std::byte>((value >> ((bigEndian ? 1 - byte : byte) * 8)) & 0xFFU);
+    }
+}
+
+// The cells of a pose, which hold the translation in the last row, as a matrix for column vectors.
+Matrix4 matrixOfCells(const std::array<float, 16>& cells)
+{
+    Matrix4 matrix{};
+    for (std::size_t cell = 0; cell < 16; ++cell)
+    {
+        matrix[(cell % 4) * 4 + cell / 4] = cells[cell];
+    }
+    return matrix;
+}
+
+Matrix4 multiplied(const Matrix4& left, const Matrix4& right)
+{
+    Matrix4 result{};
+    for (std::size_t row = 0; row < 4; ++row)
+    {
+        for (std::size_t column = 0; column < 4; ++column)
+        {
+            for (std::size_t inner = 0; inner < 4; ++inner)
+            {
+                result[row * 4 + column] += left[row * 4 + inner] * right[inner * 4 + column];
+            }
+        }
+    }
+    return result;
+}
+
+std::optional<Matrix3> inverted(const Matrix3& m)
+{
+    const double first  = m[4] * m[8] - m[5] * m[7];
+    const double second = m[5] * m[6] - m[3] * m[8];
+    const double third  = m[3] * m[7] - m[4] * m[6];
+    const double det    = m[0] * first + m[1] * second + m[2] * third;
+    if (!(std::abs(det) > 1e-12))
+    {
+        return std::nullopt;
+    }
+    return Matrix3{ first / det,
+                    (m[2] * m[7] - m[1] * m[8]) / det,
+                    (m[1] * m[5] - m[2] * m[4]) / det,
+                    second / det,
+                    (m[0] * m[8] - m[2] * m[6]) / det,
+                    (m[2] * m[3] - m[0] * m[5]) / det,
+                    third / det,
+                    (m[1] * m[6] - m[0] * m[7]) / det,
+                    (m[0] * m[4] - m[1] * m[3]) / det };
+}
+
+std::optional<Matrix4> invertedAffine(const Matrix4& m)
+{
+    const auto inverse = inverted({ m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10] });
+    if (!inverse)
+    {
+        return std::nullopt;
+    }
+    Matrix4 result{};
+    for (std::size_t row = 0; row < 3; ++row)
+    {
+        for (std::size_t column = 0; column < 3; ++column)
+        {
+            result[row * 4 + column] = (*inverse)[row * 3 + column];
+        }
+        result[row * 4 + 3] = -((*inverse)[row * 3] * m[3] + (*inverse)[row * 3 + 1] * m[7] + (*inverse)[row * 3 + 2] * m[11]);
+    }
+    result[15] = 1.0;
+    return result;
+}
+
+// x, y, z, w of a rotation matrix as Gr2Transform's orientation builds it.
+std::array<double, 4> quaternionOf(const Matrix3& r)
+{
+    std::array<double, 4> q{};
+    const double          trace = r[0] + r[4] + r[8];
+    if (trace > 0.0)
+    {
+        const double s = std::sqrt(trace + 1.0) * 2.0;
+        q              = { (r[7] - r[5]) / s, (r[2] - r[6]) / s, (r[3] - r[1]) / s, 0.25 * s };
+    }
+    else if (r[0] > r[4] && r[0] > r[8])
+    {
+        const double s = std::sqrt(1.0 + r[0] - r[4] - r[8]) * 2.0;
+        q              = { 0.25 * s, (r[1] + r[3]) / s, (r[2] + r[6]) / s, (r[7] - r[5]) / s };
+    }
+    else if (r[4] > r[8])
+    {
+        const double s = std::sqrt(1.0 + r[4] - r[0] - r[8]) * 2.0;
+        q              = { (r[1] + r[3]) / s, 0.25 * s, (r[5] + r[7]) / s, (r[2] - r[6]) / s };
+    }
+    else
+    {
+        const double s = std::sqrt(1.0 + r[8] - r[0] - r[4]) * 2.0;
+        q              = { (r[2] + r[6]) / s, (r[5] + r[7]) / s, 0.25 * s, (r[3] - r[1]) / s };
+    }
+    const double length = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+    for (double& value : q)
+    {
+        value /= length;
+    }
+    return q;
+}
+
+struct LocalKey
+{
+    std::array<double, 3> position{};
+    std::array<double, 4> orientation{};
+};
+
+// The local transform that the reader composes, a rotation times the track's scale and shear, then the position, which puts the world matrix on its parent's.
+LocalKey localKeyOf(const Matrix4& parentInverse, const Matrix4& world, const std::array<float, 9>& scaleShear, const std::string& bone)
+{
+    const auto    local   = multiplied(parentInverse, world);
+    const auto    inverse = inverted({ scaleShear[0], scaleShear[1], scaleShear[2], scaleShear[3], scaleShear[4], scaleShear[5], scaleShear[6], scaleShear[7], scaleShear[8] });
+    const Matrix3 block{ local[0], local[1], local[2], local[4], local[5], local[6], local[8], local[9], local[10] };
+    if (!inverse)
+    {
+        clipFail(Gr2ClipProblem::ScaleShear, bone);
+    }
+    Matrix3 rotation{};
+    for (std::size_t row = 0; row < 3; ++row)
+    {
+        for (std::size_t column = 0; column < 3; ++column)
+        {
+            for (std::size_t inner = 0; inner < 3; ++inner)
+            {
+                rotation[row * 3 + column] += block[row * 3 + inner] * (*inverse)[inner * 3 + column];
+            }
+        }
+    }
+    double deviation = 0.0;
+    for (std::size_t row = 0; row < 3; ++row)
+    {
+        for (std::size_t column = 0; column < 3; ++column)
+        {
+            double product = row == column ? -1.0 : 0.0;
+            for (std::size_t inner = 0; inner < 3; ++inner)
+            {
+                product += rotation[inner * 3 + row] * rotation[inner * 3 + column];
+            }
+            deviation = std::max(deviation, std::abs(product));
+        }
+    }
+    const double det = rotation[0] * (rotation[4] * rotation[8] - rotation[5] * rotation[7]) - rotation[1] * (rotation[3] * rotation[8] - rotation[5] * rotation[6]) + rotation[2] * (rotation[3] * rotation[7] - rotation[4] * rotation[6]);
+    if (!(deviation <= kCellTolerance) || !(det > 0.0))
+    {
+        clipFail(Gr2ClipProblem::ScaleShear, bone);
+    }
+    return { { local[3], local[7], local[11] }, quaternionOf(rotation) };
+}
+
+// The widths and offsets of the first eight rows of the reader's quaternion range table, tried narrowest first.
+struct QuaternionRange
+{
+    double width  = 0.0;
+    double offset = 0.0;
+};
+
+constexpr double                         kHalfRoot = 0.707106781;
+constexpr std::array<QuaternionRange, 8> kQuaternionRanges{ { { kHalfRoot * 2.0, -kHalfRoot },
+                                                              { kHalfRoot, -kHalfRoot * 0.5 },
+                                                              { kHalfRoot * 0.5, -kHalfRoot * 0.75 },
+                                                              { kHalfRoot * 0.5, -kHalfRoot * 0.25 },
+                                                              { kHalfRoot * 0.5, kHalfRoot * 0.25 },
+                                                              { kHalfRoot * 0.25, -kHalfRoot * 0.25 },
+                                                              { kHalfRoot * 0.25, -kHalfRoot * 0.125 },
+                                                              { kHalfRoot * 0.25, 0.0 } } };
+constexpr std::array<std::size_t, 8>     kNarrowestFirst{ 5, 6, 7, 2, 3, 4, 1, 0 };
+
+struct KeyedCurve
+{
+    // Knots, then the controls of each knot in turn.
+    std::vector<std::uint16_t> values;
+    std::uint16_t              entries          = 0;
+    float                      oneOverKnotScale = 0.0F;
+    std::array<float, 3>       scales{};
+    std::array<float, 3>       offsets{};
+};
+
+float decodedKnot(std::int64_t knot, float scale)
+{
+    return static_cast<float>(static_cast<double>(knot) / static_cast<double>(scale));
+}
+
+// The knot scale whose last knot decodes closest to the duration. The reader evaluates the last frame time as the last row
+// only when no knot lies past it, so the closer the better. A vector curve stores the high word of the float only.
+float chooseKnotScale(double duration, bool highWordOnly)
+{
+    const auto ideal = static_cast<float>(static_cast<double>(kMaximumQuantized) / duration);
+    if (!std::isfinite(ideal) || !(ideal > 0.0F))
+    {
+        clipFail(Gr2ClipProblem::Frames);
+    }
+    std::vector<float> candidates;
+    if (highWordOnly)
+    {
+        const auto high = std::bit_cast<std::uint32_t>(ideal) & 0xFFFF0000U;
+        for (std::uint32_t step = 0; step < 4 && high > step * 0x10000U; ++step)
+        {
+            candidates.push_back(std::bit_cast<float>(high - step * 0x10000U));
+        }
+    }
+    else
+    {
+        float below = ideal;
+        float above = ideal;
+        candidates.push_back(ideal);
+        for (int step = 0; step < 32; ++step)
+        {
+            below = std::nextafter(below, 0.0F);
+            above = std::nextafter(above, INFINITY);
+            candidates.push_back(below);
+            candidates.push_back(above);
+        }
+    }
+    float  best  = 0.0F;
+    double least = INFINITY;
+    for (const float candidate : candidates)
+    {
+        const auto last  = std::min<std::int64_t>(std::llround(duration * static_cast<double>(candidate)), kMaximumQuantized);
+        const auto error = std::abs(static_cast<double>(decodedKnot(last, candidate)) - static_cast<double>(static_cast<float>(duration)));
+        if (error < least)
+        {
+            least = error;
+            best  = candidate;
+        }
+    }
+    return best;
+}
+
+// The first knot is 0. Every decoded knot must be later than the one before.
+std::vector<std::uint16_t> quantizedKnots(std::span<const double> times, float scale)
+{
+    std::vector<std::uint16_t> knots;
+    std::vector<double>        decoded;
+    for (std::size_t index = 0; index < times.size(); ++index)
+    {
+        const auto value = index == 0 ? std::int64_t{ 0 } : std::min<std::int64_t>(std::llround(times[index] * static_cast<double>(scale)), kMaximumQuantized);
+        if (!knots.empty() && value <= knots.back())
+        {
+            clipFail(Gr2ClipProblem::Frames);
+        }
+        knots.push_back(static_cast<std::uint16_t>(value));
+        decoded.push_back(decodedKnot(value, scale));
+        if (decoded.size() > 1 && !(decoded.back() > decoded[decoded.size() - 2]))
+        {
+            clipFail(Gr2ClipProblem::Frames);
+        }
+    }
+    return knots;
+}
+
+std::int64_t quantized(double value, double offset, double scale, std::int64_t most)
+{
+    return scale > 0.0 ? std::clamp<std::int64_t>(std::llround((value - offset) / scale), 0, most) : 0;
+}
+
+KeyedCurve quaternionCurve(std::span<const double> times, std::span<const std::array<double, 4>> keys)
+{
+    constexpr std::int64_t mask = 0x7FFF;
+    KeyedCurve             curve;
+    curve.oneOverKnotScale = chooseKnotScale(times.back(), false);
+    curve.values           = quantizedKnots(times, curve.oneOverKnotScale);
+    std::vector<std::size_t> largest(keys.size());
+    std::array<double, 4>    low{ INFINITY, INFINITY, INFINITY, INFINITY };
+    std::array<double, 4>    high{ -INFINITY, -INFINITY, -INFINITY, -INFINITY };
+    for (std::size_t key = 0; key < keys.size(); ++key)
+    {
+        for (std::size_t component = 0; component < 4; ++component)
+        {
+            largest[key] = std::abs(keys[key][component]) > std::abs(keys[key][largest[key]]) ? component : largest[key];
+        }
+        for (std::size_t component = 0; component < 4; ++component)
+        {
+            if (component != largest[key])
+            {
+                low[component]  = std::min(low[component], keys[key][component]);
+                high[component] = std::max(high[component], keys[key][component]);
+            }
+        }
+    }
+    // A component that is the largest of every key is never stored, and the widest range does for it.
+    std::array<std::size_t, 4> rows{};
+    for (std::size_t component = 0; component < 4; ++component)
+    {
+        for (std::size_t candidate = 0; low[component] <= high[component] && candidate < kNarrowestFirst.size(); ++candidate)
+        {
+            const auto& range = kQuaternionRanges[kNarrowestFirst[candidate]];
+            if (low[component] >= range.offset && high[component] <= range.offset + range.width)
+            {
+                rows[component] = kNarrowestFirst[candidate];
+                break;
+            }
+        }
+        curve.entries = static_cast<std::uint16_t>(curve.entries | (rows[component] << (component * 4)));
+    }
+    for (std::size_t key = 0; key < keys.size(); ++key)
+    {
+        std::array<std::uint32_t, 3> stored{};
+        for (std::size_t source = 0; source < 3; ++source)
+        {
+            const auto  target = (largest[key] + 1 + source) & 3U;
+            const auto& range  = kQuaternionRanges[rows[target]];
+            stored[source]     = static_cast<std::uint32_t>(quantized(keys[key][target], range.offset, range.width / static_cast<double>(mask), mask));
+        }
+        stored[0] |= (keys[key][largest[key]] < 0.0 ? 1U : 0U) << 15U;
+        stored[1] |= static_cast<std::uint32_t>(largest[key] >> 1U) << 15U;
+        stored[2] |= static_cast<std::uint32_t>(largest[key] & 1U) << 15U;
+        curve.values.insert(curve.values.end(), stored.begin(), stored.end());
+    }
+    return curve;
+}
+
+KeyedCurve vectorCurve(std::span<const double> times, std::span<const std::array<double, 3>> keys)
+{
+    KeyedCurve curve;
+    curve.oneOverKnotScale     = chooseKnotScale(times.back(), true);
+    curve.values               = quantizedKnots(times, curve.oneOverKnotScale);
+    std::array<double, 3> low  = keys[0];
+    std::array<double, 3> high = keys[0];
+    for (const auto& key : keys)
+    {
+        for (std::size_t axis = 0; axis < 3; ++axis)
+        {
+            low[axis]  = std::min(low[axis], key[axis]);
+            high[axis] = std::max(high[axis], key[axis]);
+        }
+    }
+    for (std::size_t axis = 0; axis < 3; ++axis)
+    {
+        curve.offsets[axis] = static_cast<float>(low[axis]);
+        curve.scales[axis]  = static_cast<float>((high[axis] - curve.offsets[axis]) / static_cast<double>(kMaximumQuantized));
+    }
+    for (const auto& key : keys)
+    {
+        for (std::size_t axis = 0; axis < 3; ++axis)
+        {
+            curve.values.push_back(static_cast<std::uint16_t>(quantized(key[axis], curve.offsets[axis], curve.scales[axis], kMaximumQuantized)));
+        }
+    }
+    return curve;
+}
+
+struct Codec
+{
+    Reference type;
+    Reference object;
+    // The format byte of a curve built from another codec's object.
+    std::optional<std::uint8_t> format;
+};
+
+struct TrackGroupAt
+{
+    Reference              object;
+    std::vector<Reference> tracks;
+    std::uint32_t          orientation = 0;
+    std::uint32_t          position    = 0;
+    std::uint32_t          scaleShear  = 0;
+};
+
+// Each offset is the curve's variant reference, a type slot with the object slot four bytes after it.
+std::vector<TrackGroupAt> findTrackGroups(const Image& image, const Objects& objects)
+{
+    const auto groups = objects.Find(image.rootType, "TrackGroups", kMemberArrayOfReferences);
+    const auto count  = image.U32(plus(image.rootObject, groups.offset));
+    if (count > kGr2MaximumTrackGroups)
+    {
+        fail(Gr2Error::TooManyItems);
+    }
+    const auto tracks    = objects.Find(objects.TypeOf(groups), "TransformTracks", kMemberReferenceToArray);
+    const auto trackType = objects.TypeOf(tracks);
+    const auto trackSize = objects.SizeOf(trackType);
+    const auto slot      = [&](std::string_view name)
+    {
+        const auto holder = objects.Find(trackType, name, kMemberInline);
+        return holder.offset + objects.Find(objects.TypeOf(holder), "CurveData", kMemberVariantReference).offset;
+    };
+    TrackGroupAt shape;
+    shape.orientation = slot("OrientationCurve");
+    shape.position    = slot("PositionCurve");
+    shape.scaleShear  = slot("ScaleShearCurve");
+
+    std::vector<TrackGroupAt> found;
+    for (std::uint32_t group = 0; group < count; ++group)
+    {
+        const auto at = objects.Follow(plus(objects.Follow(plus(image.rootObject, groups.offset + 4)), group * 4));
+        const auto n  = image.U32(plus(at, tracks.offset));
+        if (n > kGr2MaximumTracks)
+        {
+            fail(Gr2Error::TooManyItems);
+        }
+        auto& item  = found.emplace_back(shape);
+        item.object = at;
+        for (std::uint32_t track = 0; n != 0 && track < n; ++track)
+        {
+            item.tracks.push_back(plus(objects.Follow(plus(at, tracks.offset + 4)), track * trackSize));
+        }
+    }
+    return found;
+}
+
+std::map<std::string, Codec, std::less<>> findCodecs(const Image& image, const Objects& objects, std::span<const TrackGroupAt> groups)
+{
+    std::map<std::string, Codec, std::less<>> codecs;
+    for (const auto& group : groups)
+    {
+        for (const auto track : group.tracks)
+        {
+            for (const auto slot : { group.orientation, group.position, group.scaleShear })
+            {
+                const auto type   = image.Pointer(plus(track, slot));
+                const auto object = image.Pointer(plus(track, slot + 4));
+                if (!type || !object)
+                {
+                    continue;
+                }
+                const auto members = ParseType(image, *type);
+                if (members.empty() || members[0].type != kMemberInline)
+                {
+                    continue;
+                }
+                const auto name = objects.Text(members[0].nameSlot);
+                if (name.starts_with(kCurvePrefix))
+                {
+                    codecs.try_emplace(name.substr(kCurvePrefix.size()), Codec{ *type, *object, std::nullopt });
+                }
+            }
+        }
+    }
+    return codecs;
+}
+
+// New objects follow the section's other data, which is the byte run that the marshalling fixups cover. A big-endian file marshals each one,
+// and the arrays of 16 bit values with the element type, so this reader's byte swaps place them. An object is built from the normalized
+// image, whichever run its template sits in, and stored for the byte run by swapping each member at its own width.
+class ClipWriter
+{
+public:
+    ClipWriter(const Image& image, const Objects& objects, Pieces& pieces, std::uint32_t section)
+    : image(image)
+    , objects(objects)
+    , pieces(pieces)
+    , section(section)
+    , big(pieces.bigEndian)
+    {
+    }
+
+    Reference Constant(const Codec& codec, std::span<const double> values)
+    {
+        auto       object   = clone(codec, {});
+        const auto controls = objects.Find(codec.type, "Controls", kMemberReal32);
+        if (controls.width != values.size())
+        {
+            fail(Gr2Error::InvalidCurve);
+        }
+        object[1] = std::byte{ 0 };
+        for (std::size_t index = 0; index < values.size(); ++index)
+        {
+            put32(object, controls.offset + index * 4, std::bit_cast<std::uint32_t>(static_cast<float>(values[index])), false);
+        }
+        const auto at = place(stored(object, codec.type));
+        marshal(at, codec.type, 1);
+        return at;
+    }
+
+    Reference Keyed(const Codec& codec, const KeyedCurve& curve, bool quaternion)
+    {
+        auto       object  = clone(codec, "KnotsControls");
+        const auto array   = objects.Find(codec.type, "KnotsControls", kMemberReferenceToArray);
+        const auto element = objects.TypeOf(array);
+        const auto members = ParseType(image, element);
+        if (members.size() != 1 || members[0].type != kMemberUInt16 || members[0].arrayWidth != 1)
+        {
+            fail(Gr2Error::UnsupportedCurve);
+        }
+        object[1] = std::byte{ 1 };
+        if (codec.format)
+        {
+            object[0] = std::byte{ *codec.format };
+        }
+        if (quaternion)
+        {
+            put16(object, objects.Find(codec.type, "ScaleOffsetTableEntries", kMemberUInt16).offset, curve.entries, false);
+            put32(object, objects.Find(codec.type, "OneOverKnotScale", kMemberReal32).offset, std::bit_cast<std::uint32_t>(curve.oneOverKnotScale), false);
+        }
+        else
+        {
+            const auto scales  = objects.Find(codec.type, "ControlScales", kMemberReal32);
+            const auto offsets = objects.Find(codec.type, "ControlOffsets", kMemberReal32);
+            if (scales.width != 3 || offsets.width != 3)
+            {
+                fail(Gr2Error::InvalidCurve);
+            }
+            put16(object, objects.Find(codec.type, "OneOverKnotScaleTrunc", kMemberUInt16).offset, std::bit_cast<std::uint32_t>(curve.oneOverKnotScale) >> 16U, false);
+            for (std::uint32_t axis = 0; axis < 3; ++axis)
+            {
+                put32(object, scales.offset + axis * 4, std::bit_cast<std::uint32_t>(curve.scales[axis]), false);
+                put32(object, offsets.offset + axis * 4, std::bit_cast<std::uint32_t>(curve.offsets[axis]), false);
+            }
+        }
+        const auto count = static_cast<std::uint32_t>(curve.values.size());
+        put32(object, array.offset, count, false);
+        std::vector<std::byte> values(curve.values.size() * 2);
+        for (std::size_t index = 0; index < curve.values.size(); ++index)
+        {
+            put16(values, index * 2, curve.values[index], big);
+        }
+        const auto at       = place(stored(object, codec.type));
+        const auto valuesAt = place(values);
+        Point(plus(at, array.offset + 4), valuesAt);
+        marshal(at, codec.type, 1);
+        marshal(valuesAt, element, count);
+        return at;
+    }
+
+    // Moves the slot's pointer fixup, or adds one when the slot was null.
+    void Point(Reference slot, Reference target)
+    {
+        auto& table = pieces.sections[slot.section].pointers;
+        bool  moved = false;
+        for (std::size_t at = 0; at < table.size(); at += kPointerFixupBytes)
+        {
+            if (get32(table, at, big) == slot.offset)
+            {
+                put32(table, at + 4, target.section, big);
+                put32(table, at + 8, target.offset, big);
+                moved = true;
+            }
+        }
+        if (!moved)
+        {
+            const auto base = table.size();
+            table.resize(base + kPointerFixupBytes);
+            put32(table, base, slot.offset, big);
+            put32(table, base + 4, target.section, big);
+            put32(table, base + 8, target.offset, big);
+        }
+        touched[slot.section] = true;
+    }
+
+    // Keeps each touched table in the order of its slots, as the files this reads store them.
+    void Finish()
+    {
+        for (std::uint32_t index = 0; index < kSectionCount; ++index)
+        {
+            auto& table = pieces.sections[index].pointers;
+            if (!touched[index])
+            {
+                continue;
+            }
+            std::vector<std::array<std::byte, kPointerFixupBytes>> records(table.size() / kPointerFixupBytes);
+            for (std::size_t record = 0; record < records.size(); ++record)
+            {
+                std::copy_n(table.begin() + static_cast<std::ptrdiff_t>(record * kPointerFixupBytes), kPointerFixupBytes, records[record].begin());
+            }
+            std::ranges::stable_sort(records, [&](const auto& left, const auto& right)
+                                     {
+                                         return get32(left, 0, big) < get32(right, 0, big);
+                                     });
+            for (std::size_t record = 0; record < records.size(); ++record)
+            {
+                std::ranges::copy(records[record], table.begin() + static_cast<std::ptrdiff_t>(record * kPointerFixupBytes));
+            }
+        }
+    }
+
+private:
+    // The bytes of the template object as the reader sees them. Only the named array may hold a pointer, because the copy
+    // carries no pointer fixups of its own.
+    std::vector<std::byte> clone(const Codec& codec, std::string_view array) const
+    {
+        keepsOnly(codec.type, array, 0);
+        const auto  size = objects.SizeOf(codec.type);
+        const auto& data = image.sections[codec.object.section];
+        if (size < 2 || codec.object.offset > data.size() || data.size() - codec.object.offset < size)
+        {
+            fail(Gr2Error::InvalidReference);
+        }
+        return std::vector<std::byte>(data.begin() + codec.object.offset, data.begin() + codec.object.offset + size);
+    }
+
+    static bool holdsPointer(std::uint32_t type)
+    {
+        return (type >= kMemberReference && type <= kMemberVariantReference) || type == kMemberReferenceToVariantArray || type == kMemberString || type == kMemberEmptyReference;
+    }
+
+    void keepsOnly(Reference type, std::string_view array, std::uint32_t depth) const
+    {
+        if (depth >= kMaximumInlineDepth)
+        {
+            fail(Gr2Error::InvalidType);
+        }
+        for (const auto& member : ParseType(image, type))
+        {
+            if (member.type == kMemberInline && member.referenceType)
+            {
+                keepsOnly(*member.referenceType, {}, depth + 1);
+            }
+            else if (holdsPointer(member.type) && objects.Text(member.nameSlot) != array)
+            {
+                fail(Gr2Error::UnsupportedCurve);
+            }
+        }
+    }
+
+    // The same swaps the reader makes for a marshalled object, from its normalized bytes to the stored ones.
+    std::vector<std::byte> stored(std::vector<std::byte> object, Reference type) const
+    {
+        if (big)
+        {
+            std::size_t offset = 0;
+            swapMembers(object, offset, type, 0);
+        }
+        return object;
+    }
+
+    void swapMembers(std::vector<std::byte>& object, std::size_t& offset, Reference type, std::uint32_t depth) const
+    {
+        if (depth >= kMaximumInlineDepth)
+        {
+            fail(Gr2Error::InvalidMarshalling);
+        }
+        for (const auto& member : ParseType(image, type))
+        {
+            if (member.type == kMemberInline)
+            {
+                if (!member.referenceType)
+                {
+                    fail(Gr2Error::InvalidMarshalling);
+                }
+                for (std::uint32_t index = 0; index < member.arrayWidth; ++index)
+                {
+                    swapMembers(object, offset, *member.referenceType, depth + 1);
+                }
+                continue;
+            }
+            const auto unit = MemberUnitBytes(member.type);
+            if (!unit)
+            {
+                fail(Gr2Error::InvalidMarshalling);
+            }
+            const auto width = std::min(*unit, 4U);
+            for (std::uint32_t index = 0; index < (*unit / width) * member.arrayWidth; ++index, offset += width)
+            {
+                if (offset + width > object.size())
+                {
+                    fail(Gr2Error::InvalidMarshalling);
+                }
+                std::reverse(object.begin() + static_cast<std::ptrdiff_t>(offset), object.begin() + static_cast<std::ptrdiff_t>(offset + width));
+            }
+        }
+    }
+
+    Reference place(std::span<const std::byte> bytes)
+    {
+        auto& data = pieces.sections[section].data;
+        data.resize((data.size() + 3) & ~std::size_t{ 3 });
+        const Reference at{ section, static_cast<std::uint32_t>(data.size()) };
+        data.insert(data.end(), bytes.begin(), bytes.end());
+        data.resize((data.size() + 3) & ~std::size_t{ 3 });
+        if (data.size() > kGr2MaximumExpandedBytes)
+        {
+            fail(Gr2Error::TooLarge);
+        }
+        return at;
+    }
+
+    void marshal(Reference object, Reference type, std::uint32_t count)
+    {
+        if (!big)
+        {
+            return;
+        }
+        auto&      table = pieces.sections[section].marshalling;
+        const auto base  = table.size();
+        table.resize(base + kMarshallingFixupBytes);
+        put32(table, base, count, big);
+        put32(table, base + 4, object.offset, big);
+        put32(table, base + 8, type.section, big);
+        put32(table, base + 12, type.offset, big);
+    }
+
+    const Image&                    image;
+    const Objects&                  objects;
+    Pieces&                         pieces;
+    std::uint32_t                   section;
+    bool                            big;
+    std::array<bool, kSectionCount> touched{};
+};
+
+// The types of the curves sit in the discardable section, which retail files keep as 32 bit words from end to end, so more can follow them there.
+constexpr std::uint32_t    kTypeSection      = 6;
+constexpr std::string_view kWideVectorName   = "CurveDataHeader_D3K16uC16u";
+constexpr std::uint8_t     kWideVectorFormat = 10;
+
+// Retail files that hold no D3K16uC16u curve declare D3K8uC8u with the same members as the one that does, except that KnotsControls
+// has the 8 bit element. This adds the type with D4nK16uC15u's 16 bit element, appended to the types, and it is also added to image, which holds the file as the reader sees it.
+Codec widenedVectorCodec(Image& image, Pieces& pieces, const std::map<std::string, Codec, std::less<>>& codecs, std::uint32_t trackSection)
+{
+    const auto narrow     = codecs.find("D3K8uC8u");
+    const auto quaternion = codecs.find("D4nK16uC15u");
+    if (narrow == codecs.end() || quaternion == codecs.end())
+    {
+        fail(Gr2Error::UnsupportedCurve);
+    }
+    const Objects objects(image);
+    const auto    single = [&](Reference type, std::uint32_t memberType)
+    {
+        const auto members = ParseType(image, type);
+        return members.size() == 1 && members[0].type == memberType && members[0].arrayWidth == 1;
+    };
+    const auto wide    = objects.Find(quaternion->second.type, "KnotsControls", kMemberReferenceToArray).referenceType;
+    const auto members = ParseType(image, narrow->second.type);
+
+    struct Expected
+    {
+        std::uint32_t    type;
+        std::string_view name;
+        std::uint32_t    width;
+    };
+
+    constexpr std::array<Expected, 5> expected{ { { kMemberInline, "CurveDataHeader_D3K8uC8u", 1 }, { kMemberUInt16, "OneOverKnotScaleTrunc", 1 }, { kMemberReal32, "ControlScales", 3 }, { kMemberReal32, "ControlOffsets", 3 }, { kMemberReferenceToArray, "KnotsControls", 1 } } };
+    bool                              same = wide && single(*wide, kMemberUInt16) && members.size() == expected.size();
+    for (std::size_t index = 0; same && index < expected.size(); ++index)
+    {
+        same = members[index].type == expected[index].type && members[index].arrayWidth == expected[index].width && objects.Text(members[index].nameSlot) == expected[index].name && (index == 0 ? members[0].referenceType.has_value() : image.Pointer(members[index].nameSlot).has_value());
+    }
+    same              = same && members[4].referenceType && single(*members[4].referenceType, kMemberUInt8);
+    auto&      types  = pieces.sections[kTypeSection].data;
+    const bool big    = pieces.bigEndian;
+    const auto record = kSectionTableOffset + kTypeSection * kSectionRecordBytes;
+    // The name joins the other strings, and the new curves go where the tracks are, which cannot be the section that grows by whole words.
+    if (!same || trackSection == kTypeSection || types.size() % 4 != 0 || get32(pieces.header, record + 20, big) != types.size() || get32(pieces.header, record + 24, big) != types.size() || image.sections[kTypeSection].size() != types.size())
+    {
+        fail(Gr2Error::UnsupportedCurve);
+    }
+
+    auto&      text   = pieces.sections[kStringSection].data;
+    const auto nameAt = Reference{ kStringSection, static_cast<std::uint32_t>(text.size()) };
+    for (const char ch : kWideVectorName)
+    {
+        text.push_back(static_cast<std::byte>(ch));
+    }
+    text.push_back(std::byte{ 0 });
+    image.sections[kStringSection].resize(nameAt.offset);
+    image.sections[kStringSection].insert(image.sections[kStringSection].end(), text.begin() + nameAt.offset, text.end());
+
+    const auto base = static_cast<std::uint32_t>(types.size());
+    types.resize(types.size() + (members.size() + 1) * 32);
+    image.sections[kTypeSection].resize(types.size());
+    auto&      table = pieces.sections[kTypeSection].pointers;
+    const auto point = [&](std::uint32_t slot, Reference target)
+    {
+        const auto at = table.size();
+        table.resize(at + kPointerFixupBytes);
+        put32(table, at, slot, big);
+        put32(table, at + 4, target.section, big);
+        put32(table, at + 8, target.offset, big);
+        image.pointers.insert_or_assign(key({ kTypeSection, slot }), target);
+    };
+    for (std::size_t index = 0; index < members.size(); ++index)
+    {
+        const auto from = narrow->second.type.offset + index * 32;
+        const auto to   = base + index * 32;
+        for (std::uint32_t word = 0; word < 8; ++word)
+        {
+            const auto value = word == 1 || word == 2 ? 0 : image.U32({ narrow->second.type.section, static_cast<std::uint32_t>(from + word * 4) });
+            put32(types, to + word * 4, value, big);
+            put32(image.sections[kTypeSection], to + word * 4, value, false);
+        }
+        point(static_cast<std::uint32_t>(to + 4), index == 0 ? nameAt : *image.Pointer(members[index].nameSlot));
+        if (index == 0 || index == 4)
+        {
+            point(static_cast<std::uint32_t>(to + 8), index == 0 ? *members[0].referenceType : *wide);
+        }
+    }
+    put32(pieces.header, record + 20, static_cast<std::uint32_t>(types.size()), big);
+    put32(pieces.header, record + 24, static_cast<std::uint32_t>(types.size()), big);
+    return { { kTypeSection, base }, narrow->second.object, kWideVectorFormat };
+}
+
+} // namespace
+
+std::optional<std::vector<Gr2PoseFrame>> ParseGr2PoseFrames(std::string_view text)
+{
+    return PoseText(text).Read();
+}
+
+std::string Gr2HideErrorMessage(const Gr2HideError& error)
+{
+    switch (error.problem)
+    {
+        case Gr2HideProblem::Template:
+            return std::string(Gr2ErrorMessage(error.source));
+        case Gr2HideProblem::NoTriangles:
+            return "The list of triangles is empty.";
+        case Gr2HideProblem::UnknownMesh:
+            return "The model has no mesh of that name.";
+        case Gr2HideProblem::OutOfRange:
+            return std::format("Triangle {} is past the last triangle of the mesh.", error.triangle);
+        case Gr2HideProblem::Repeated:
+            return std::format("Triangle {} is listed more than once.", error.triangle);
+        case Gr2HideProblem::Indices:
+            return "The index list of the mesh cannot be rewritten in place. It needs one list of 16 bit indices of whole triangles that no other mesh uses, outside the 32 bit words of a big-endian file.";
+    }
+    return "Unknown hide error.";
+}
+
+std::optional<std::vector<std::uint32_t>> ParseGr2TriangleList(std::string_view text)
+{
+    constexpr std::size_t kMaximumListed = 1000000;
+    std::size_t           at             = 0;
+    const auto            space          = [&]
+    {
+        while (at < text.size() && (text[at] == ' ' || text[at] == '\t' || text[at] == '\n' || text[at] == '\r'))
+        {
+            ++at;
+        }
+    };
+    space();
+    if (at >= text.size() || text[at] != '[')
+    {
+        return std::nullopt;
+    }
+    ++at;
+    std::vector<std::uint32_t> list;
+    space();
+    if (at < text.size() && text[at] == ']')
+    {
+        ++at;
+        space();
+        return at == text.size() ? std::optional(list) : std::nullopt;
+    }
+    while (true)
+    {
+        space();
+        const auto start = at;
+        while (at < text.size() && text[at] >= '0' && text[at] <= '9')
+        {
+            ++at;
+        }
+        if (start == at || (text[start] == '0' && at - start > 1) || at - start > 9 || list.size() >= kMaximumListed)
+        {
+            return std::nullopt;
+        }
+        std::uint32_t value = 0;
+        std::from_chars(text.data() + start, text.data() + at, value);
+        list.push_back(value);
+        space();
+        if (at >= text.size() || (text[at] != ',' && text[at] != ']'))
+        {
+            return std::nullopt;
+        }
+        if (text[at++] == ']')
+        {
+            break;
+        }
+    }
+    space();
+    return at == text.size() ? std::optional(list) : std::nullopt;
+}
+
+std::expected<std::vector<std::byte>, Gr2HideError> HideGr2Triangles(std::span<const std::byte> bytes, std::string_view name, std::span<const std::uint32_t> triangles)
+try
+{
+    const auto image = ParseImage(bytes);
+    if (image.stringDatabaseCrc != 0)
+    {
+        return std::unexpected(Gr2HideError{ Gr2HideProblem::Template, Gr2Error::MissingStringDatabase, 0 });
+    }
+    if (triangles.empty())
+    {
+        return std::unexpected(Gr2HideError{ Gr2HideProblem::NoTriangles, Gr2Error::InvalidMesh, 0 });
+    }
+    const Objects objects(image);
+    const auto    meshes   = objects.Find(image.rootType, "Meshes", kMemberArrayOfReferences);
+    const auto    meshType = objects.TypeOf(meshes);
+    const auto    meshName = objects.Find(meshType, "Name", kMemberString);
+    const auto    topology = objects.Find(meshType, "PrimaryTopology", kMemberReference);
+    const auto    count    = image.U32(plus(image.rootObject, meshes.offset));
+    if (count > kGr2MaximumMeshes)
+    {
+        return std::unexpected(Gr2HideError{ Gr2HideProblem::Template, Gr2Error::TooManyItems, 0 });
+    }
+    std::optional<Reference> topologyAt;
+    std::vector<Reference>   topologies;
+    for (std::uint32_t index = 0; index < count; ++index)
+    {
+        const auto at = objects.Follow(plus(objects.Follow(plus(image.rootObject, meshes.offset + 4)), index * 4));
+        topologies.push_back(objects.Follow(plus(at, topology.offset)));
+        if (objects.Text(plus(at, meshName.offset)) == name)
+        {
+            if (topologyAt)
+            {
+                return std::unexpected(Gr2HideError{ Gr2HideProblem::Template, Gr2Error::InvalidMesh, 0 });
+            }
+            topologyAt = topologies.back();
+        }
+    }
+    if (!topologyAt)
+    {
+        return std::unexpected(Gr2HideError{ Gr2HideProblem::UnknownMesh, Gr2Error::InvalidMesh, 0 });
+    }
+    const auto topologyType = objects.TypeOf(topology);
+    const auto indices32    = objects.Find(topologyType, "Indices", kMemberReferenceToArray);
+    const auto indices16    = objects.Find(topologyType, "Indices16", kMemberReferenceToArray);
+    const auto indexCount   = image.U32(plus(*topologyAt, indices16.offset));
+    const auto unfit        = Gr2HideError{ Gr2HideProblem::Indices, Gr2Error::InvalidMesh, 0 };
+    if (std::ranges::count(topologies, *topologyAt) != 1 || image.U32(plus(*topologyAt, indices32.offset)) != 0 || indexCount == 0 || indexCount % 3 != 0)
+    {
+        return std::unexpected(unfit);
+    }
+    const auto first  = objects.Follow(plus(*topologyAt, indices16.offset + 4));
+    auto       pieces = takeApart(bytes);
+    const auto big    = pieces.bigEndian;
+    auto&      data   = pieces.sections[first.section].data;
+    // A big-endian file stores the first run as swapped words, which a 16 bit index list in it is not.
+    const auto firstShort = get32(pieces.header, kSectionTableOffset + first.section * kSectionRecordBytes + 20, big);
+    if (std::uint64_t{ first.offset } + std::uint64_t{ indexCount } * 2 > data.size() || (big && first.offset < firstShort))
+    {
+        return std::unexpected(unfit);
+    }
+    std::vector<std::uint32_t> sorted(triangles.begin(), triangles.end());
+    for (const auto triangle : triangles)
+    {
+        if (triangle >= indexCount / 3)
+        {
+            return std::unexpected(Gr2HideError{ Gr2HideProblem::OutOfRange, Gr2Error::InvalidMesh, triangle });
+        }
+    }
+    std::ranges::sort(sorted);
+    if (const auto twice = std::ranges::adjacent_find(sorted); twice != sorted.end())
+    {
+        return std::unexpected(Gr2HideError{ Gr2HideProblem::Repeated, Gr2Error::InvalidMesh, *twice });
+    }
+    for (const auto triangle : triangles)
+    {
+        const std::size_t at   = first.offset + std::size_t{ triangle } * 6;
+        const auto        high = std::to_integer<std::uint32_t>(data[at + (big ? 0 : 1)]);
+        const auto        low  = std::to_integer<std::uint32_t>(data[at + (big ? 1 : 0)]);
+        put16(data, at + 2, (high << 8U) | low, big);
+        put16(data, at + 4, (high << 8U) | low, big);
+    }
+    auto out = assemble(pieces);
+    if (out.size() > kGr2MaximumFileBytes)
+    {
+        return std::unexpected(Gr2HideError{ Gr2HideProblem::Template, Gr2Error::TooLarge, 0 });
+    }
+    return out;
+}
+catch (const Failure& failure)
+{
+    return std::unexpected(Gr2HideError{ Gr2HideProblem::Template, failure.error, 0 });
+}
+
+std::string Gr2ClipErrorMessage(const Gr2ClipError& error)
+{
+    switch (error.problem)
+    {
+        case Gr2ClipProblem::Template:
+            return std::string(Gr2ErrorMessage(error.source));
+        case Gr2ClipProblem::NoAnimation:
+            return "The template has no animation with a track group.";
+        case Gr2ClipProblem::AnimationGroup:
+            return "The template needs one animation and one track group, and the animation must name exactly that group, which is the one that pose and clip read.";
+        case Gr2ClipProblem::Frames:
+            return "The poses need 2 to 4096 frames in increasing time, the first at 0 and the last at the duration of the clip within 0.001 seconds, each with at least one bone.";
+        case Gr2ClipProblem::BonesDiffer:
+            return std::format("The frames do not list the same bones. {} is missing from a frame or listed twice in one.", error.bone);
+        case Gr2ClipProblem::Matrix:
+            return std::format("The pose of {} is not a finite matrix in the layout that pose prints, or a matrix that its child needs cannot be inverted.", error.bone);
+        case Gr2ClipProblem::UnknownBone:
+            return std::format("{} is not a bone of the skeleton.", error.bone);
+        case Gr2ClipProblem::MissingTrack:
+            return std::format("{} has no transform track in the template.", error.bone);
+        case Gr2ClipProblem::MissingParent:
+            return std::format("The parent of {} is not listed in the poses.", error.bone);
+        case Gr2ClipProblem::ScaleShear:
+            return std::format("The pose of {} holds a scale or shear that its scale and shear curve does not give.", error.bone);
+        case Gr2ClipProblem::PoseForm:
+            return std::format("{} must give exactly one of world or local, the same in every frame; a local bone's parent must be unlisted or local, and a world bone's parent must not be a local bone.", error.bone);
+        case Gr2ClipProblem::Precision:
+            return std::format("The curves written for {} would not reproduce its frames closely enough, which happens when frames are closer in time than the 16 bit knots can place them or its values change too much for 16 bit controls.", error.bone);
+    }
+    return "Unknown clip error.";
+}
+
+std::expected<std::vector<std::byte>, Gr2ClipError> ReplaceGr2ClipPoses(std::span<const std::byte> bytes, const Gr2Skeleton& skeleton, std::span<const Gr2PoseFrame> frames)
+try
+{
+    const auto image = ParseImage(bytes);
+    if (image.stringDatabaseCrc != 0)
+    {
+        fail(Gr2Error::MissingStringDatabase);
+    }
+    const auto document = ParseGr2Document(bytes);
+    if (!document)
+    {
+        fail(document.error());
+    }
+    if (document->trackGroups.empty() || document->animations.empty())
+    {
+        clipFail(Gr2ClipProblem::NoAnimation);
+    }
+    const auto& tracks    = document->trackGroups[0].transformTracks;
+    const auto& animation = document->animations[0];
+
+    if (frames.size() < 2 || frames.size() > kMaximumPoseFrames || frames[0].bones.empty() || !(animation.duration > 0.0F))
+    {
+        clipFail(Gr2ClipProblem::Frames);
+    }
+    std::vector<double> times;
+    for (const auto& frame : frames)
+    {
+        if (!std::isfinite(frame.time))
+        {
+            clipFail(Gr2ClipProblem::Frames);
+        }
+        times.push_back(frame.time);
+    }
+    if (std::abs(times.front()) > kPoseTimeTolerance || std::abs(times.back() - animation.duration) > kPoseTimeTolerance)
+    {
+        clipFail(Gr2ClipProblem::Frames);
+    }
+    times.front() = 0.0;
+    times.back()  = animation.duration;
+    for (std::size_t frame = 1; frame < times.size(); ++frame)
+    {
+        if (!(times[frame] > times[frame - 1]))
+        {
+            clipFail(Gr2ClipProblem::Frames);
+        }
+    }
+
+    const auto&                                       names = frames[0].bones;
+    std::unordered_map<std::string_view, std::size_t> listed;
+    for (std::size_t index = 0; index < names.size(); ++index)
+    {
+        if (!listed.emplace(names[index].name, index).second)
+        {
+            clipFail(Gr2ClipProblem::BonesDiffer, names[index].name);
+        }
+        if (!std::ranges::contains(skeleton.bones, names[index].name, &Gr2Bone::name))
+        {
+            clipFail(Gr2ClipProblem::UnknownBone, names[index].name);
+        }
+    }
+    // Every frame lists as many bones as the first, so the tables below hold at most the bones of the poses file.
+    for (const auto& frame : frames)
+    {
+        if (frame.bones.size() == names.size())
+        {
+            continue;
+        }
+        std::unordered_set<std::string_view> present;
+        for (const auto& bone : frame.bones)
+        {
+            if (!listed.contains(bone.name) || !present.insert(bone.name).second)
+            {
+                clipFail(Gr2ClipProblem::BonesDiffer, bone.name);
+            }
+        }
+        for (const auto& bone : names)
+        {
+            if (!present.contains(bone.name))
+            {
+                clipFail(Gr2ClipProblem::BonesDiffer, bone.name);
+            }
+        }
+    }
+    std::vector<std::vector<const Gr2PosedBone*>> posed(frames.size(), std::vector<const Gr2PosedBone*>(names.size(), nullptr));
+    for (std::size_t frame = 0; frame < frames.size(); ++frame)
+    {
+        for (const auto& bone : frames[frame].bones)
+        {
+            const auto found = listed.find(bone.name);
+            if (found == listed.end() || posed[frame][found->second] != nullptr)
+            {
+                clipFail(Gr2ClipProblem::BonesDiffer, bone.name);
+            }
+            posed[frame][found->second] = &bone;
+        }
+        for (std::size_t index = 0; index < names.size(); ++index)
+        {
+            if (posed[frame][index] == nullptr)
+            {
+                clipFail(Gr2ClipProblem::BonesDiffer, names[index].name);
+            }
+        }
+    }
+    for (std::size_t frame = 0; frame < frames.size(); ++frame)
+    {
+        for (std::size_t index = 0; index < names.size(); ++index)
+        {
+            const auto form = posed[frame][index]->form;
+            if ((form != Gr2PoseForm::World && form != Gr2PoseForm::Local) || form != posed[0][index]->form)
+            {
+                clipFail(Gr2ClipProblem::PoseForm, names[index].name);
+            }
+        }
+    }
+    // For a local bone the matrix is its transform in its parent's space, which localKeyOf takes with an identity parent.
+    std::vector<std::vector<Matrix4>> worlds(frames.size());
+    for (std::size_t frame = 0; frame < frames.size(); ++frame)
+    {
+        for (std::size_t index = 0; index < names.size(); ++index)
+        {
+            const auto& cells = posed[frame][index]->world;
+            bool        valid = std::ranges::all_of(cells, [](float cell)
+                                                    {
+                                                 return std::isfinite(cell);
+                                                    });
+            valid             = valid && std::abs(cells[3]) <= kCellTolerance && std::abs(cells[7]) <= kCellTolerance && std::abs(cells[11]) <= kCellTolerance && std::abs(cells[15] - 1.0) <= kCellTolerance;
+            if (!valid)
+            {
+                clipFail(Gr2ClipProblem::Matrix, names[index].name);
+            }
+            worlds[frame].push_back(matrixOfCells(cells));
+        }
+    }
+
+    std::vector<std::size_t> boneOf;
+    std::vector<std::size_t> trackOf;
+    for (const auto& name : names)
+    {
+        const auto bone = std::ranges::find(skeleton.bones, name.name, &Gr2Bone::name);
+        if (bone == skeleton.bones.end())
+        {
+            clipFail(Gr2ClipProblem::UnknownBone, name.name);
+        }
+        const auto track = std::ranges::find(tracks, name.name, &Gr2TransformTrack::name);
+        if (track == tracks.end())
+        {
+            clipFail(Gr2ClipProblem::MissingTrack, name.name);
+        }
+        boneOf.push_back(static_cast<std::size_t>(bone - skeleton.bones.begin()));
+        trackOf.push_back(static_cast<std::size_t>(track - tracks.begin()));
+    }
+    // The listed parent of each bone, for a world bone its reference for the local transform and for a local bone the parent that its world follows.
+    std::vector<std::optional<std::size_t>> parentOf;
+    for (std::size_t index = 0; index < names.size(); ++index)
+    {
+        const auto                 parent = skeleton.bones[boneOf[index]].parentIndex;
+        const bool                 local  = posed[0][index]->form == Gr2PoseForm::Local;
+        std::optional<std::size_t> found;
+        for (std::size_t other = 0; parent >= 0 && other < names.size(); ++other)
+        {
+            if (boneOf[other] == static_cast<std::size_t>(parent))
+            {
+                found = other;
+            }
+        }
+        if (!local && parent >= 0 && !found)
+        {
+            clipFail(Gr2ClipProblem::MissingParent, names[index].name);
+        }
+        // A local bone may stand on a local bone, but not on a world one, and a world bone not on a local one.
+        if (found && local != (posed[0][*found]->form == Gr2PoseForm::Local))
+        {
+            clipFail(Gr2ClipProblem::PoseForm, names[index].name);
+        }
+        parentOf.push_back(found);
+    }
+
+    std::vector<std::vector<LocalKey>> keys(names.size());
+    for (std::size_t index = 0; index < names.size(); ++index)
+    {
+        for (std::size_t frame = 0; frame < frames.size(); ++frame)
+        {
+            Matrix4 parentInverse{ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+            if (parentOf[index] && posed[0][index]->form == Gr2PoseForm::World)
+            {
+                const auto inverse = invertedAffine(worlds[frame][*parentOf[index]]);
+                if (!inverse)
+                {
+                    clipFail(Gr2ClipProblem::Matrix, names[*parentOf[index]].name);
+                }
+                parentInverse = *inverse;
+            }
+            std::array<float, 9> scaleShear{};
+            if (const auto sampled = EvaluateGr2Curve(tracks[trackOf[index]].scaleShear, static_cast<float>(times[frame]), animation.timeStep, scaleShear); !sampled)
+            {
+                fail(sampled.error());
+            }
+            auto key = localKeyOf(parentInverse, worlds[frame][index], scaleShear, names[index].name);
+            if (frame > 0)
+            {
+                const auto& before = keys[index].back().orientation;
+                double      along  = 0.0;
+                for (std::size_t component = 0; component < 4; ++component)
+                {
+                    along += before[component] * key.orientation[component];
+                }
+                for (double& component : key.orientation)
+                {
+                    component = along < 0.0 ? -component : component;
+                }
+            }
+            keys[index].push_back(key);
+        }
+    }
+
+    auto          pieces = takeApart(bytes);
+    const Objects objects(image);
+    const auto    groups = findTrackGroups(image, objects);
+    if (groups.empty() || groups[0].tracks.size() != tracks.size())
+    {
+        fail(Gr2Error::InvalidReference);
+    }
+    // The pose and clip commands read the first animation with the first track group, so that animation must name that object.
+    const auto animationList = objects.Find(image.rootType, "Animations", kMemberArrayOfReferences);
+    const auto animationAt   = objects.Follow(objects.Follow(plus(image.rootObject, animationList.offset + 4)));
+    const auto animationRefs = objects.Find(objects.TypeOf(animationList), "TrackGroups", kMemberArrayOfReferences);
+    if (image.U32(plus(animationAt, animationRefs.offset)) != 1 || objects.Follow(objects.Follow(plus(animationAt, animationRefs.offset + 4))) != groups[0].object)
+    {
+        clipFail(Gr2ClipProblem::AnimationGroup);
+    }
+    // A second animation or track group could share tracks with the first and would change with it.
+    if (groups.size() != 1 || image.U32(plus(image.rootObject, animationList.offset)) != 1)
+    {
+        clipFail(Gr2ClipProblem::AnimationGroup);
+    }
+    auto       codecs = findCodecs(image, objects, groups);
+    const auto moves  = [&](std::size_t index)
+    {
+        return std::ranges::any_of(keys[index], [&](const LocalKey& key)
+                                   {
+                                       return std::ranges::any_of(std::views::iota(0, 3), [&](int axis)
+                                                                  {
+                                                                      return std::abs(key.position[axis] - keys[index][0].position[axis]) > kConstantTolerance;
+                                                                  });
+                                   });
+    };
+    // A template without a D3K16uC16u curve gets the type from its D3K8uC8u one when a position needs keys.
+    std::optional<Image> widened;
+    if (!codecs.contains("D3K16uC16u") && (!codecs.contains("D3Constant32f") || std::ranges::any_of(std::views::iota(std::size_t{ 0 }, names.size()), moves)))
+    {
+        widened = image;
+        codecs.emplace("D3K16uC16u", widenedVectorCodec(*widened, pieces, codecs, groups[0].tracks[0].section));
+    }
+    const auto require = [&](std::string_view name)
+    {
+        const auto found = codecs.find(name);
+        if (found == codecs.end())
+        {
+            fail(Gr2Error::UnsupportedCurve);
+        }
+        return found->second;
+    };
+    const Image&  active = widened ? *widened : image;
+    const Objects activeObjects(active);
+    ClipWriter    writer(active, activeObjects, pieces, groups[0].tracks[0].section);
+    for (std::size_t index = 0; index < names.size(); ++index)
+    {
+        const auto& group = groups[0];
+        const auto  track = group.tracks[trackOf[index]];
+        const auto& own   = keys[index];
+
+        bool turning = false;
+        bool moving  = false;
+        for (const auto& key : own)
+        {
+            for (std::size_t component = 0; component < 4; ++component)
+            {
+                turning = turning || std::abs(key.orientation[component] - own[0].orientation[component]) > kConstantTolerance;
+            }
+            for (std::size_t axis = 0; axis < 3; ++axis)
+            {
+                moving = moving || std::abs(key.position[axis] - own[0].position[axis]) > kConstantTolerance;
+            }
+        }
+        std::vector<std::array<double, 4>> orientations;
+        std::vector<std::array<double, 3>> positions;
+        for (const auto& key : own)
+        {
+            orientations.push_back(key.orientation);
+            positions.push_back(key.position);
+        }
+        const bool constantOrientation = !turning && codecs.contains("D4Constant32f");
+        const bool constantPosition    = !moving && codecs.contains("D3Constant32f");
+        const auto orientationCodec    = require(constantOrientation ? "D4Constant32f" : "D4nK16uC15u");
+        const auto positionCodec       = require(constantPosition ? "D3Constant32f" : "D3K16uC16u");
+        const auto orientation         = constantOrientation ? writer.Constant(orientationCodec, own[0].orientation) : writer.Keyed(orientationCodec, quaternionCurve(times, orientations), true);
+        const auto position            = constantPosition ? writer.Constant(positionCodec, own[0].position) : writer.Keyed(positionCodec, vectorCurve(times, positions), false);
+        writer.Point(plus(track, group.orientation), orientationCodec.type);
+        writer.Point(plus(track, group.orientation + 4), orientation);
+        writer.Point(plus(track, group.position), positionCodec.type);
+        writer.Point(plus(track, group.position + 4), position);
+    }
+    // The game skips sampling a track whose LOD error is below the allowed error and holds it still. A written track keeps the template
+    // error of a track that moved differently, so it takes the largest error of its group instead: it then stops only when every track does.
+    const auto groupType = activeObjects.TypeOf(activeObjects.Find(active.rootType, "TrackGroups", kMemberArrayOfReferences));
+    if (const auto errors = activeObjects.Optional(groupType, "TransformLODErrors", kMemberReferenceToArray))
+    {
+        const auto groupAt = activeObjects.Follow(plus(activeObjects.Follow(plus(active.rootObject, activeObjects.Find(active.rootType, "TrackGroups", kMemberArrayOfReferences).offset + 4)), 0));
+        const auto count   = active.U32(plus(groupAt, errors->offset));
+        if (count != 0)
+        {
+            if (count != tracks.size())
+            {
+                fail(Gr2Error::InvalidReference);
+            }
+            const auto first = activeObjects.Follow(plus(groupAt, errors->offset + 4));
+            auto&      data  = pieces.sections[first.section].data;
+            if (std::uint64_t{ first.offset } + std::uint64_t{ count } * 4 > std::min(data.size(), active.sections[first.section].size()))
+            {
+                fail(Gr2Error::InvalidReference);
+            }
+            float largest = 0.0F;
+            for (std::uint32_t index = 0; index < count; ++index)
+            {
+                const auto value = std::bit_cast<float>(get32(data, first.offset + index * 4, pieces.bigEndian));
+                largest          = std::isfinite(value) ? std::max(largest, value) : largest;
+            }
+            for (std::size_t index = 0; index < names.size(); ++index)
+            {
+                put32(data, first.offset + static_cast<std::uint32_t>(trackOf[index]) * 4, std::bit_cast<std::uint32_t>(largest), pieces.bigEndian);
+            }
+        }
+    }
+    writer.Finish();
+    auto out = assemble(pieces);
+    if (out.size() > kGr2MaximumFileBytes)
+    {
+        fail(Gr2Error::TooLarge);
+    }
+    // Read the file back as the reader will, and compare every frame's local position and orientation with its target.
+    const auto reread = ParseGr2Document(out);
+    if (!reread)
+    {
+        fail(reread.error());
+    }
+    if (reread->trackGroups.empty() || reread->animations.empty() || reread->trackGroups[0].transformTracks.size() != tracks.size())
+    {
+        fail(Gr2Error::InvalidCurve);
+    }
+    for (std::size_t index = 0; index < names.size(); ++index)
+    {
+        const auto&           track = reread->trackGroups[0].transformTracks[trackOf[index]];
+        std::array<double, 3> low   = keys[index][0].position;
+        std::array<double, 3> high  = low;
+        for (const auto& key : keys[index])
+        {
+            for (std::size_t axis = 0; axis < 3; ++axis)
+            {
+                low[axis]  = std::min(low[axis], key.position[axis]);
+                high[axis] = std::max(high[axis], key.position[axis]);
+            }
+        }
+        for (std::size_t frame = 0; frame < frames.size(); ++frame)
+        {
+            std::array<float, 3> position{};
+            std::array<float, 4> orientation{};
+            const auto           time = static_cast<float>(times[frame]);
+            if (!EvaluateGr2Curve(track.position, time, reread->animations[0].timeStep, position) || !EvaluateGr2Curve(track.orientation, time, reread->animations[0].timeStep, orientation))
+            {
+                fail(Gr2Error::InvalidCurve);
+            }
+            bool exact = true;
+            for (std::size_t axis = 0; axis < 3; ++axis)
+            {
+                exact = exact && std::abs(position[axis] - keys[index][frame].position[axis]) <= kPositionRelativeTolerance * (high[axis] - low[axis]) + kPositionAbsoluteTolerance;
+            }
+            double length = 0.0;
+            double along  = 0.0;
+            for (std::size_t component = 0; component < 4; ++component)
+            {
+                length += static_cast<double>(orientation[component]) * orientation[component];
+                along += static_cast<double>(orientation[component]) * keys[index][frame].orientation[component];
+            }
+            length      = std::sqrt(length);
+            double same = 0.0;
+            double flip = 0.0;
+            for (std::size_t component = 0; component < 4; ++component)
+            {
+                const double decoded = orientation[component] / length;
+                const double sign    = along < 0.0 ? -1.0 : 1.0;
+                same += (decoded - sign * keys[index][frame].orientation[component]) * (decoded - sign * keys[index][frame].orientation[component]);
+                flip += (decoded + sign * keys[index][frame].orientation[component]) * (decoded + sign * keys[index][frame].orientation[component]);
+            }
+            exact = exact && length > 0.0 && 4.0 * std::atan2(std::sqrt(same), std::sqrt(flip)) <= kOrientationTolerance;
+            if (!exact)
+            {
+                clipFail(Gr2ClipProblem::Precision, names[index].name);
+            }
+        }
+    }
+    // Local errors add up down a chain, so pose the skeleton too. A world bone's ancestors are all listed world bones, and a local bone's
+    // are listed local bones up to a parent that is not listed, whose world the written file gives with the curves it keeps.
+    for (std::size_t frame = 0; frame < frames.size(); ++frame)
+    {
+        const auto pose = PoseGr2Skeleton(skeleton, &reread->trackGroups[0], static_cast<float>(times[frame]), reread->animations[0].timeStep);
+        if (!pose)
+        {
+            fail(pose.error());
+        }
+        std::vector<std::optional<Matrix4>> expected(names.size());
+        const auto                          expectedWorld = [&](auto&& self, std::size_t index) -> Matrix4
+        {
+            if (!expected[index])
+            {
+                if (posed[0][index]->form == Gr2PoseForm::World)
+                {
+                    expected[index] = worlds[frame][index];
+                }
+                else
+                {
+                    const auto parent = skeleton.bones[boneOf[index]].parentIndex;
+                    expected[index]   = multiplied(parentOf[index] ? self(self, *parentOf[index]) : parent >= 0 ? matrixOfCells(pose->world[static_cast<std::size_t>(parent)])
+                                                                                                                : Matrix4{ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 },
+                                                   worlds[frame][index]);
+                }
+            }
+            return *expected[index];
+        };
+        for (std::size_t index = 0; index < names.size(); ++index)
+        {
+            const auto want = expectedWorld(expectedWorld, index);
+            const auto got  = matrixOfCells(pose->world[boneOf[index]]);
+            for (std::size_t row = 0; row < 3; ++row)
+            {
+                for (std::size_t column = 0; column < 4; ++column)
+                {
+                    if (std::abs(got[row * 4 + column] - want[row * 4 + column]) > (column == 3 ? kWorldTranslationTolerance : kWorldCellTolerance))
+                    {
+                        clipFail(Gr2ClipProblem::Precision, names[index].name);
+                    }
+                }
+            }
+        }
+    }
+    return out;
+}
+catch (const Failure& failure)
+{
+    return std::unexpected(Gr2ClipError{ Gr2ClipProblem::Template, failure.error, {} });
+}
+catch (const ClipFailure& failure)
+{
+    return std::unexpected(Gr2ClipError{ failure.problem, Gr2Error::InvalidCurve, failure.bone });
 }
 
 } // namespace rerevved::tools

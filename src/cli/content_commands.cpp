@@ -33,46 +33,54 @@ namespace rerevved::tools
 namespace
 {
 
-constexpr std::uint32_t    kMaximumEntries       = 1U << 20;
-constexpr std::uint64_t    kMaximumTableBytes    = 64ULL * 1024 * 1024;
-constexpr std::string_view kManifestSuffix       = ".xml";
-constexpr std::string_view kStringDatabase       = "stringdatabase.gsd";
-constexpr std::string_view kValuesOption         = "--values";
-constexpr std::size_t      kMaximumMeshTextBytes = 16 * 1024 * 1024;
-constexpr std::uint64_t    kMaximumTextureBytes  = 32ULL * 1024 * 1024;
-constexpr std::string_view kUsage                = "Usage: rerevved-content <command> <archive> ...\n"
-                                                   "  entries <archive>  List the entries of an FPK version 6 archive.\n"
-                                                   "  leaders <archive>  List the asset manifests of a leader archive and the files they name.\n"
-                                                   "  skeleton <archive> <entry> [<string archive>]\n"
-                                                   "                     Describe the skeletons of a GR2 entry.\n"
-                                                   "  clip <archive> <entry> [<string archive>] [--values]\n"
-                                                   "                     Describe the animations and tracks of a GR2 entry.\n"
-                                                   "                     --values adds every knot and control value.\n"
-                                                   "  mesh <archive> <entry> [<string archive>] [--values]\n"
-                                                   "                     Describe the meshes of a GR2 entry.\n"
-                                                   "                     --values adds every position, normal, texture coordinate and index.\n"
-                                                   "  pose <archive> <model entry> <clip entry> <seconds> [<string archive>]\n"
-                                                   "                     Place the bones of a model at a time in a clip.\n"
-                                                   "  store <archive> <entry> <new file> [<string archive>]\n"
-                                                   "                     Write a GR2 entry to a new file with its sections stored uncompressed.\n"
-                                                   "                     With a string archive the new file also holds its own strings.\n"
-                                                   "  piece <archive> <entry> <string archive> <mesh.obj> <new file> [<from>=<to> ...]\n"
-                                                   "                     Write a rigid GR2 piece: the entry with the mesh of an OBJ file in place of its own.\n"
-                                                   "                     Each from=to pair renames the strings whose file name is from.\n"
-                                                   "  swap <archive> <entry> <string archive> <mesh> <mesh.obj> <new file>\n"
-                                                   "                     Write a GR2 model with its weighted mesh of that name swapped for an OBJ mesh.\n"
-                                                   "                     Each g line of the OBJ file names the bone its faces follow.\n"
-                                                   "  obj <archive> <entry> <string archive> <new file.obj>\n"
-                                                   "                     Write the meshes of a GR2 entry as a Wavefront OBJ file, with a material file beside it.\n"
-                                                   "  png <archive> <entry> <new file.png>\n"
-                                                   "                     Write the first level of a DDS entry as a PNG file.\n"
-                                                   "  figure <figure.toml> <new folder>\n"
-                                                   "                     Build a leader figure from a skinned glTF binary: the model, its manifest, DXT textures from PNG files, and dlc.fpk.\n"
-                                                   "                     An [[animation]] row with clip = \"<glTF animation>\" also writes that animation as its own GR2 clip file.\n"
-                                                   "  civilization <command> ...\n"
-                                                   "                     Make and check a custom civilization package. Run it alone for its commands.\n"
-                                                   "A string archive holds stringdatabase.gsd, which names the strings of a GR2 entry.\n"
-                                                   "Results are JSON on standard output. Sources are only read, and no command replaces a file.\n";
+constexpr std::uint32_t    kMaximumEntries           = 1U << 20;
+constexpr std::uint64_t    kMaximumTableBytes        = 64ULL * 1024 * 1024;
+constexpr std::string_view kManifestSuffix           = ".xml";
+constexpr std::string_view kStringDatabase           = "stringdatabase.gsd";
+constexpr std::string_view kValuesOption             = "--values";
+constexpr std::size_t      kMaximumMeshTextBytes     = 16 * 1024 * 1024;
+constexpr std::size_t      kMaximumPoseTextBytes     = 16 * 1024 * 1024;
+constexpr std::size_t      kMaximumTriangleTextBytes = 16 * 1024 * 1024;
+constexpr std::uint64_t    kMaximumTextureBytes      = 32ULL * 1024 * 1024;
+constexpr std::string_view kUsage                    = "Usage: rerevved-content <command> <archive> ...\n"
+                                                       "  entries <archive>  List the entries of an FPK version 6 archive.\n"
+                                                       "  leaders <archive>  List the asset manifests of a leader archive and the files they name.\n"
+                                                       "  skeleton <archive> <entry> [<string archive>]\n"
+                                                       "                     Describe the skeletons of a GR2 entry.\n"
+                                                       "  clip <archive> <entry> [<string archive>] [--values]\n"
+                                                       "                     Describe the animations and tracks of a GR2 entry.\n"
+                                                       "                     --values adds every knot and control value.\n"
+                                                       "  mesh <archive> <entry> [<string archive>] [--values]\n"
+                                                       "                     Describe the meshes of a GR2 entry.\n"
+                                                       "                     --values adds every position, normal, texture coordinate and index.\n"
+                                                       "  pose <archive> <model entry> <clip entry> <seconds> [<string archive>]\n"
+                                                       "                     Place the bones of a model at a time in a clip.\n"
+                                                       "  store <archive> <entry> <new file> [<string archive>]\n"
+                                                       "                     Write a GR2 entry to a new file with its sections stored uncompressed.\n"
+                                                       "                     With a string archive the new file also holds its own strings.\n"
+                                                       "  piece <archive> <entry> <string archive> <mesh.obj> <new file> [<from>=<to> ...]\n"
+                                                       "                     Write a rigid GR2 piece: the entry with the mesh of an OBJ file in place of its own.\n"
+                                                       "                     Each from=to pair renames the strings whose file name is from.\n"
+                                                       "  swap <archive> <entry> <string archive> <mesh> <mesh.obj> <new file>\n"
+                                                       "                     Write a GR2 model with its weighted mesh of that name swapped for an OBJ mesh.\n"
+                                                       "                     Each g line of the OBJ file names the bone its faces follow.\n"
+                                                       "  animate <archive> <model entry> <clip entry> <string archive> <poses.json> <new file>\n"
+                                                       "                     Write a GR2 clip whose position and orientation tracks follow the world or local matrices of a poses file.\n"
+                                                       "                     The clip entry is the template, and the model entry gives the skeleton.\n"
+                                                       "  hide <archive> <model entry> <mesh> <triangles.json> <string archive> <new file>\n"
+                                                       "                     Write a GR2 model with the listed triangles of a mesh made degenerate, so the game draws nothing for them.\n"
+                                                       "                     The triangles file is a JSON array of triangle numbers in the order that mesh lists them.\n"
+                                                       "  obj <archive> <entry> <string archive> <new file.obj>\n"
+                                                       "                     Write the meshes of a GR2 entry as a Wavefront OBJ file, with a material file beside it.\n"
+                                                       "  png <archive> <entry> <new file.png>\n"
+                                                       "                     Write the first level of a DDS entry as a PNG file.\n"
+                                                       "  figure <figure.toml> <new folder>\n"
+                                                       "                     Build a leader figure from a skinned glTF binary: the model, its manifest, DXT textures from PNG files, and dlc.fpk.\n"
+                                                       "                     An [[animation]] row with clip = \"<glTF animation>\" also writes that animation as its own GR2 clip file.\n"
+                                                       "  civilization <command> ...\n"
+                                                       "                     Make and check a custom civilization package. Run it alone for its commands.\n"
+                                                       "A string archive holds stringdatabase.gsd, which names the strings of a GR2 entry.\n"
+                                                       "Results are JSON on standard output. Sources are only read, and no command replaces a file.\n";
 
 char foldAscii(char ch)
 {
@@ -308,7 +316,7 @@ int describeSkeleton(std::string_view archive, std::string_view entry, std::opti
         for (std::size_t bone = 0; bone < skeleton.bones.size(); ++bone)
         {
             const auto& item = skeleton.bones[bone];
-            out << (bone == 0 ? "" : ",") << "\n {\"index\":" << bone << ",\"name\":" << quote(item.name) << ",\"parent\":" << item.parentIndex << ",\"flags\":" << item.transform.flags << ",\"position\":";
+            out << (bone == 0 ? "" : ",") << "\n {\"index\":" << bone << ",\"name\":" << quote(item.name) << ",\"parent\":" << item.parentIndex << ",\"flags\":" << item.transform.flags << ",\"lodError\":" << item.lodError << ",\"position\":";
             writeNumbers(item.transform.position, 0, out);
             out << ",\"orientation\":";
             writeNumbers(item.transform.orientation, 0, out);
@@ -397,6 +405,8 @@ int describeMesh(std::string_view archive, std::string_view entry, std::optional
                 out << (item == 0 ? "" : ",") << mesh.indices[item];
             }
             out << ']';
+            rows("boneIndices", mesh.boneIndices);
+            rows("boneWeights", mesh.boneWeights);
         }
         out << '}';
     }
@@ -448,6 +458,10 @@ int describeClip(std::string_view archive, std::string_view entry, std::optional
         {
             const auto& item = group.transformTracks[track];
             out << (track == 0 ? "" : ",") << "\n {\"index\":" << track << ",\"name\":" << quote(item.name) << ",\"flags\":" << item.flags;
+            if (track < group.transformLodErrors.size())
+            {
+                out << ",\"lodError\":" << group.transformLodErrors[track];
+            }
             writeCurve("orientation", item.orientation, values, out);
             writeCurve("position", item.position, values, out);
             writeCurve("scaleShear", item.scaleShear, values, out);
@@ -563,12 +577,12 @@ int storeSections(std::string_view archive, std::string_view entry, std::string_
     return kContentExitSuccess;
 }
 
-// The text of an OBJ file, or nothing when unreadable or over the limit. A file that grows while it is read is refused.
-std::optional<std::string> readMeshText(const std::filesystem::path& path)
+// The text of a file, or nothing when unreadable or over the limit. A file that grows while it is read is refused.
+std::optional<std::string> readLimitedText(const std::filesystem::path& path, std::size_t limit)
 {
     std::error_code error;
     const auto      size = std::filesystem::file_size(path, error);
-    if (error || size > kMaximumMeshTextBytes)
+    if (error || size > limit)
     {
         return std::nullopt;
     }
@@ -614,7 +628,7 @@ int makePiece(std::string_view archive, std::string_view entry, std::string_view
         return kContentExitFailure;
     }
     const std::filesystem::path meshPath(meshFile);
-    const auto                  text = readMeshText(meshPath);
+    const auto                  text = readLimitedText(meshPath, kMaximumMeshTextBytes);
     const auto                  mesh = text ? ParseObjRigidMesh(*text) : std::nullopt;
     if (!mesh)
     {
@@ -652,11 +666,25 @@ int swapMesh(std::string_view archive, std::string_view entry, std::string_view 
         return kContentExitFailure;
     }
     const std::filesystem::path meshPath(meshFile);
-    const auto                  text = readMeshText(meshPath);
-    const auto                  mesh = text ? ParseObjWeightedMesh(*text) : std::nullopt;
+    const auto                  text = readLimitedText(meshPath, kMaximumMeshTextBytes);
+    const auto                  mesh = text ? ReadObjWeightedMesh(*text) : std::unexpected(Gr2ObjProblem::Faces);
     if (!mesh)
     {
-        err << meshPath.filename().string() << " is not an OBJ file of triangles in named groups with a position, texture coordinate and normal at every corner.\n";
+        switch (mesh.error())
+        {
+            case Gr2ObjProblem::Faces:
+                err << meshPath.filename().string() << " is not an OBJ file of triangles in named groups with a position, texture coordinate and normal at every corner.\n";
+                break;
+            case Gr2ObjProblem::BoneLine:
+                err << meshPath.filename().string() << " has a #bone line that is not \"#bone\", a position number and a bone name.\n";
+                break;
+            case Gr2ObjProblem::BoneVertex:
+                err << meshPath.filename().string() << " has a #bone line that names a position the file does not have.\n";
+                break;
+            case Gr2ObjProblem::BoneRepeated:
+                err << meshPath.filename().string() << " has more than one #bone line for a position.\n";
+                break;
+        }
         return kContentExitFailure;
     }
     const auto own = EmbedGr2Strings(*bytes, *database);
@@ -678,7 +706,7 @@ int swapMesh(std::string_view archive, std::string_view entry, std::string_view 
         {
             if (std::ranges::find(found->boneBindings, bone) == found->boneBindings.end())
             {
-                err << meshName << " is not bound to the bone " << bone << " that a group of " << meshPath.filename().string() << " names.\n";
+                err << meshName << " is not bound to the bone " << bone << " that " << meshPath.filename().string() << " names.\n";
                 return kContentExitFailure;
             }
         }
@@ -694,12 +722,116 @@ int swapMesh(std::string_view archive, std::string_view entry, std::string_view 
     {
         return kContentExitFailure;
     }
-    out << "{\"template\":" << quote(entry) << ",\"mesh\":" << quote(meshName) << ",\"file\":" << quote(path.filename().string()) << ",\"vertexCount\":" << mesh->vertices.size() << ",\"triangleCount\":" << mesh->indices.size() / 3 << ",\"bones\":[";
+    out << "{\"template\":" << quote(entry) << ",\"mesh\":" << quote(meshName) << ",\"file\":" << quote(path.filename().string()) << ",\"vertexCount\":" << mesh->vertices.size() << ",\"triangleCount\":" << mesh->indices.size() / 3 << ",\"vertexBones\":" << mesh->overriddenVertices << ",\"bones\":[";
     for (std::size_t index = 0; index < mesh->bones.size(); ++index)
     {
         out << (index == 0 ? "" : ",") << quote(mesh->bones[index]);
     }
     out << "],\"bytes\":" << model->size() << "}\n";
+    return kContentExitSuccess;
+}
+
+int hideTriangles(std::string_view archive, std::string_view entry, std::string_view meshName, std::string_view trianglesFile, std::string_view stringArchive, std::string_view destination, std::ostream& out, std::ostream& err)
+{
+    const auto bytes = readEntry(archive, entry);
+    if (!bytes)
+    {
+        err << bytes.error() << '\n';
+        return kContentExitFailure;
+    }
+    const auto database = readDatabase(stringArchive);
+    if (!database)
+    {
+        err << database.error() << '\n';
+        return kContentExitFailure;
+    }
+    const std::filesystem::path listPath(trianglesFile);
+    const auto                  text      = readLimitedText(listPath, kMaximumTriangleTextBytes);
+    const auto                  triangles = text ? ParseGr2TriangleList(*text) : std::nullopt;
+    if (!triangles)
+    {
+        err << listPath.filename().string() << " is not a JSON array of triangle numbers.\n";
+        return kContentExitFailure;
+    }
+    const auto own = EmbedGr2Strings(*bytes, *database);
+    if (!own)
+    {
+        err << entry << ": " << Gr2ErrorMessage(own.error()) << '\n';
+        return kContentExitFailure;
+    }
+    const auto model = HideGr2Triangles(*own, meshName, *triangles);
+    if (!model)
+    {
+        if (model.error().problem == Gr2HideProblem::UnknownMesh)
+        {
+            err << entry << " has no mesh named " << meshName << ".\n";
+        }
+        else
+        {
+            err << entry << ": " << Gr2HideErrorMessage(model.error()) << '\n';
+        }
+        return kContentExitFailure;
+    }
+    const std::filesystem::path path(destination);
+    if (!writeNewFile(path, *model, err))
+    {
+        return kContentExitFailure;
+    }
+    out << "{\"template\":" << quote(entry) << ",\"mesh\":" << quote(meshName) << ",\"file\":" << quote(path.filename().string()) << ",\"hiddenTriangles\":" << triangles->size() << ",\"bytes\":" << model->size() << "}\n";
+    return kContentExitSuccess;
+}
+
+int animateClip(std::string_view archive, std::string_view model, std::string_view clip, std::string_view stringArchive, std::string_view posesFile, std::string_view destination, std::ostream& out, std::ostream& err)
+{
+    const auto rig = readDocument(archive, model, stringArchive);
+    if (!rig)
+    {
+        err << rig.error() << '\n';
+        return kContentExitFailure;
+    }
+    if (rig->skeletons.empty())
+    {
+        err << model << " has no skeleton.\n";
+        return kContentExitFailure;
+    }
+    const auto bytes = readEntry(archive, clip);
+    if (!bytes)
+    {
+        err << bytes.error() << '\n';
+        return kContentExitFailure;
+    }
+    const auto database = readDatabase(stringArchive);
+    if (!database)
+    {
+        err << database.error() << '\n';
+        return kContentExitFailure;
+    }
+    const std::filesystem::path posesPath(posesFile);
+    const auto                  text   = readLimitedText(posesPath, kMaximumPoseTextBytes);
+    const auto                  frames = text ? ParseGr2PoseFrames(*text) : std::nullopt;
+    if (!frames)
+    {
+        err << posesPath.filename().string() << " is not a JSON file of frames, each with a time in seconds and bones of a name and a world or local matrix of 16 numbers.\n";
+        return kContentExitFailure;
+    }
+    const auto own = EmbedGr2Strings(*bytes, *database);
+    if (!own)
+    {
+        err << clip << ": " << Gr2ErrorMessage(own.error()) << '\n';
+        return kContentExitFailure;
+    }
+    const auto written = ReplaceGr2ClipPoses(*own, rig->skeletons[0], *frames);
+    if (!written)
+    {
+        err << clip << ": " << Gr2ClipErrorMessage(written.error()) << '\n';
+        return kContentExitFailure;
+    }
+    const std::filesystem::path path(destination);
+    if (!writeNewFile(path, *written, err))
+    {
+        return kContentExitFailure;
+    }
+    out << "{\"template\":" << quote(clip) << ",\"file\":" << quote(path.filename().string()) << ",\"frameCount\":" << frames->size() << ",\"replacedTracks\":" << frames->front().bones.size() << ",\"bytes\":" << written->size() << "}\n";
     return kContentExitSuccess;
 }
 
@@ -1102,6 +1234,14 @@ int RunContentCommand(std::span<const std::string_view> arguments, std::ostream&
     if (arguments.size() == 7 && arguments[0] == "swap")
     {
         return swapMesh(arguments[1], arguments[2], arguments[3], arguments[4], arguments[5], arguments[6], out, err);
+    }
+    if (arguments.size() == 7 && arguments[0] == "hide")
+    {
+        return hideTriangles(arguments[1], arguments[2], arguments[3], arguments[4], arguments[5], arguments[6], out, err);
+    }
+    if (arguments.size() == 7 && arguments[0] == "animate")
+    {
+        return animateClip(arguments[1], arguments[2], arguments[3], arguments[4], arguments[5], arguments[6], out, err);
     }
     if (arguments.size() == 5 && arguments[0] == "obj")
     {

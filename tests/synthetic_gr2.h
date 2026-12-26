@@ -233,6 +233,8 @@ inline constexpr std::uint32_t kWords    = 0;
 inline constexpr std::uint32_t kShorts   = 1;
 inline constexpr std::uint32_t kBytes    = 2;
 inline constexpr std::uint32_t kLastByte = 3;
+// The words of section 6, which a fixture can give the type definitions as retail files do.
+inline constexpr std::uint32_t kTypeWords = 4;
 
 struct Slot
 {
@@ -313,12 +315,17 @@ public:
         }
     }
 
+    void TypesInSection6()
+    {
+        typeRegion = kTypeWords;
+    }
+
     [[nodiscard]] std::uint32_t Offset(Slot slot) const
     {
         const auto words  = static_cast<std::uint32_t>((regions[kWords].size() + 3) & ~std::size_t{ 3 });
         const auto shorts = static_cast<std::uint32_t>((regions[kShorts].size() + 1) & ~std::size_t{ 1 });
-        return slot.region == kWords ? slot.offset : slot.region == kShorts ? words + slot.offset
-                                                                            : words + shorts + slot.offset;
+        return slot.region == kWords || slot.region == kTypeWords ? slot.offset : slot.region == kShorts ? words + slot.offset
+                                                                                                         : words + shorts + slot.offset;
     }
 
     Slot Text(std::string_view text)
@@ -348,21 +355,21 @@ public:
 
     Slot Type(std::initializer_list<MemberSpec> members)
     {
-        const Slot slot{ kWords, static_cast<std::uint32_t>(regions[kWords].size()) };
+        const Slot slot{ typeRegion, static_cast<std::uint32_t>(regions[typeRegion].size()) };
         for (const auto& member : members)
         {
-            U32(kWords, member.type);
-            Name(kWords, member.name);
-            Pointer(kWords, member.reference);
-            U32(kWords, member.width);
+            U32(typeRegion, member.type);
+            Name(typeRegion, member.name);
+            Pointer(typeRegion, member.reference);
+            U32(typeRegion, member.width);
             for (int unused = 0; unused < 4; ++unused)
             {
-                U32(kWords, 0);
+                U32(typeRegion, 0);
             }
         }
         for (int word = 0; word < 8; ++word)
         {
-            U32(kWords, 0);
+            U32(typeRegion, 0);
         }
         return slot;
     }
@@ -393,26 +400,36 @@ public:
         auto runs = regions;
         runs[kWords].resize((runs[kWords].size() + 3) & ~std::size_t{ 3 });
         runs[kShorts].resize((runs[kShorts].size() + 1) & ~std::size_t{ 1 });
-        const std::array<std::uint32_t, 4> bases{ 0, static_cast<std::uint32_t>(runs[kWords].size()), static_cast<std::uint32_t>(runs[kWords].size() + runs[kShorts].size()), static_cast<std::uint32_t>(runs[kWords].size() + runs[kShorts].size() + runs[kBytes].size() - 1) };
-        const auto                         final = [&](Slot slot)
+        const std::array<std::uint32_t, 5> bases{ 0, static_cast<std::uint32_t>(runs[kWords].size()), static_cast<std::uint32_t>(runs[kWords].size() + runs[kShorts].size()), static_cast<std::uint32_t>(runs[kWords].size() + runs[kShorts].size() + runs[kBytes].size() - 1), 0 };
+        const auto                         sectionOf = [](Slot slot)
+        {
+            return slot.region == kTypeWords ? 6U : 0U;
+        };
+        const auto final = [&](Slot slot)
         {
             return bases[slot.region] + slot.offset;
         };
 
         std::vector<std::byte> section;
-        for (const auto& run : runs)
+        for (std::size_t index = 0; index < 3; ++index)
         {
-            section.insert(section.end(), run.begin(), run.end());
+            section.insert(section.end(), runs[index].begin(), runs[index].end());
         }
         const auto data = bigEndian ? EncodeOodle1(section, bases[kShorts], bases[kBytes], true) : section;
 
         const auto             secondData      = bigEndian && !second.empty() ? EncodeOodle1(second, static_cast<std::uint32_t>(second.size()), static_cast<std::uint32_t>(second.size()), true) : second;
-        const auto             pointerCount    = static_cast<std::uint32_t>(pointers.size() + secondPointers.size());
+        const auto             typePointers    = static_cast<std::uint32_t>(std::ranges::count_if(pointers, [&](const auto& pair)
+                                                                                                  {
+                                                                                       return sectionOf(pair.first) == 6;
+                                                                                                  }));
+        const auto             pointerCount    = static_cast<std::uint32_t>(pointers.size() + secondPointers.size()) - typePointers;
         const auto             pointerTable    = kDataOffset + static_cast<std::uint32_t>(data.size());
         const auto             marshalledTable = pointerTable + pointerCount * 12;
         const auto             secondOffset    = marshalledTable + static_cast<std::uint32_t>(marshalled.size()) * 16;
         const auto             secondTable     = secondOffset + static_cast<std::uint32_t>(secondData.size());
-        const auto             fileSize        = secondTable + static_cast<std::uint32_t>(secondMarshalled.size()) * 16;
+        const auto             typeOffset      = secondTable + static_cast<std::uint32_t>(secondMarshalled.size()) * 16;
+        const auto             typeTable       = typeOffset + static_cast<std::uint32_t>(regions[kTypeWords].size());
+        const auto             fileSize        = typeTable + typePointers * 12;
         std::vector<std::byte> file(fileSize);
         const auto             word = [&](std::size_t offset, std::uint32_t value)
         {
@@ -429,6 +446,7 @@ public:
         word(kHeaderOffset + 4, fileSize);
         word(kHeaderOffset + 12, 72);
         word(kHeaderOffset + 16, 8);
+        word(kHeaderOffset + 20, sectionOf(rootType));
         word(kHeaderOffset + 24, final(rootType));
         word(kHeaderOffset + 32, final(rootObject));
         word(kHeaderOffset + 56, databaseCrc);
@@ -448,6 +466,18 @@ public:
             word(record + 32, used ? pointerCount : 0);
             word(record + 36, used ? marshalledTable : fileSize);
             word(record + 40, used ? static_cast<std::uint32_t>(marshalled.size()) : 0);
+            if (index == 6 && !regions[kTypeWords].empty())
+            {
+                const auto size = static_cast<std::uint32_t>(regions[kTypeWords].size());
+                word(record, 0);
+                word(record + 4, typeOffset);
+                word(record + 8, size);
+                word(record + 12, size);
+                word(record + 20, size);
+                word(record + 24, size);
+                word(record + 28, typeTable);
+                word(record + 32, typePointers);
+            }
             if (index == 1 && !second.empty())
             {
                 word(record + 4, secondOffset);
@@ -468,29 +498,33 @@ public:
         {
             word(secondTable + index * 16, secondMarshalled[index].count);
             word(secondTable + index * 16 + 4, 0);
-            word(secondTable + index * 16 + 8, 0);
+            word(secondTable + index * 16 + 8, sectionOf(secondMarshalled[index].type));
             word(secondTable + index * 16 + 12, final(secondMarshalled[index].type));
         }
         std::ranges::copy(secondData, file.begin() + secondOffset);
         for (std::size_t index = 0; index < secondPointers.size(); ++index)
         {
-            const auto at = pointerTable + (pointers.size() + index) * 12;
+            const auto at = pointerTable + (pointers.size() - typePointers + index) * 12;
             word(at, final(secondPointers[index].first));
             word(at + 4, 1);
             word(at + 8, secondPointers[index].second);
         }
         std::ranges::copy(data, file.begin() + kDataOffset);
-        for (std::size_t index = 0; index < pointers.size(); ++index)
+        std::ranges::copy(regions[kTypeWords], file.begin() + typeOffset);
+        std::size_t mainNext = 0;
+        std::size_t typeNext = 0;
+        for (const auto& [from, to] : pointers)
         {
-            word(pointerTable + index * 12, final(pointers[index].first));
-            word(pointerTable + index * 12 + 4, 0);
-            word(pointerTable + index * 12 + 8, final(pointers[index].second));
+            const auto at = sectionOf(from) == 6 ? typeTable + typeNext++ * 12 : pointerTable + mainNext++ * 12;
+            word(at, final(from));
+            word(at + 4, sectionOf(to));
+            word(at + 8, final(to));
         }
         for (std::size_t index = 0; index < marshalled.size(); ++index)
         {
             word(marshalledTable + index * 16, marshalled[index].count);
             word(marshalledTable + index * 16 + 4, final(marshalled[index].object));
-            word(marshalledTable + index * 16 + 8, 0);
+            word(marshalledTable + index * 16 + 8, sectionOf(marshalled[index].type));
             word(marshalledTable + index * 16 + 12, final(marshalled[index].type));
         }
         return file;
@@ -517,7 +551,8 @@ private:
 
     bool                                        bigEndian;
     std::uint32_t                               databaseCrc;
-    std::array<std::vector<std::byte>, 3>       regions;
+    std::array<std::vector<std::byte>, 5>       regions;
+    std::uint32_t                               typeRegion = kWords;
     std::vector<std::pair<Slot, Slot>>          pointers;
     std::vector<std::pair<Slot, std::uint32_t>> secondPointers;
     std::vector<std::byte>                      second;
@@ -786,13 +821,23 @@ inline WeightedModel BuildWeightedModel()
 
 struct DocumentOptions
 {
-    bool             bigEndian            = false;
+    bool bigEndian           = false;
+    bool rootPositionInWords = false;
+    // The root's position as a D3K8uC8u curve, so that the file holds no D3K16uC16u curve.
+    bool rootPositionNarrow = false;
+    // Every type definition in section 6, which holds only words, as retail files keep them.
+    bool typesInSection6 = false;
+    // The 16 bit knot and control element of the root's curves declared as two byte members.
+    bool splitKnotElement = false;
+    // 1 adds a second track group of the same name that only the animation names, and 2 puts it second in the root's list as well. 3 puts a group that shares the first group's tracks second in the root's list.
+    std::uint32_t    twinGroup            = 0;
     std::uint32_t    databaseCrc          = 0;
     std::string_view bonesMember          = "Bones";
     std::string_view firstCurveHeader     = "CurveDataHeader_D4nK16uC15u";
     std::int32_t     firstParent          = -1;
     float            firstPosition        = 1.0F;
     std::uint32_t    boneCount            = 4;
+    std::int32_t     handParent           = 1;
     bool             nullSkeletonArray    = false;
     bool             nullFirstCurve       = false;
     std::uint32_t    identityDimension    = 9;
@@ -815,6 +860,9 @@ struct DocumentOptions
     std::uint32_t    hubMaps              = 0;
 };
 
+// The LOD error of each of the seven transform tracks; the largest is 4.
+inline constexpr std::array<float, 7> kTrackLodErrors{ 0.0F, 0.5F, 4.0F, 0.0F, 1.5F, 0.25F, 2.0F };
+
 struct Document
 {
     std::vector<std::byte>   file;
@@ -825,6 +873,10 @@ inline Document BuildDocument(const DocumentOptions& options = {})
 {
     Fixture fixture(options.bigEndian, options.databaseCrc);
     auto&   f = fixture;
+    if (options.typesInSection6)
+    {
+        f.TypesInSection6();
+    }
 
     const auto real32Type    = f.Type({ { 10, "Real32" } });
     const auto uint16Type    = f.Type({ { 16, "UInt16" } });
@@ -834,7 +886,7 @@ inline Document BuildDocument(const DocumentOptions& options = {})
     const auto skeletonType  = f.Type({ { 8, "Name" }, { 3, options.bonesMember, boneType }, { 19, "LODType" } });
     const auto holderType    = f.Type({ { 5, "CurveData" } });
     const auto trackType     = f.Type({ { 8, "Name" }, { 19, "Flags" }, { 1, "OrientationCurve", holderType }, { 1, "PositionCurve", holderType }, { 1, "ScaleShearCurve", holderType } });
-    const auto groupType     = f.Type({ { 8, "Name" }, { 3, "VectorTracks", trackType }, { 3, "TransformTracks", trackType }, { 3, "TextTracks", real32Type } });
+    const auto groupType     = f.Type({ { 8, "Name" }, { 3, "VectorTracks", trackType }, { 3, "TransformTracks", trackType }, { 3, "TextTracks", real32Type }, { 3, "TransformLODErrors", real32Type } });
     const auto animationType = f.Type({ { 8, "Name" }, { 10, "Duration" }, { 10, "TimeStep" }, { 10, "Oversampling" }, { 4, "TrackGroups", groupType } });
     const auto int32Type     = f.Type({ { 19, "Int32" } });
     const auto int16Type     = f.Type({ { 15, "Int16" } });
@@ -855,13 +907,14 @@ inline Document BuildDocument(const DocumentOptions& options = {})
     const auto rootType     = options.meshes ? f.Type({ { 8, "FromFileName" }, { 4, "Skeletons", skeletonType }, { 4, "TrackGroups", groupType }, { 4, "Animations", animationType }, { 4, "Meshes", meshType } })
                                              : f.Type({ { 8, "FromFileName" }, { 4, "Skeletons", skeletonType }, { 4, "TrackGroups", groupType }, { 4, "Animations", animationType } });
 
-    const auto quaternion16Type = f.Type({ { 1, options.firstCurveHeader, headerType }, { 16, "ScaleOffsetTableEntries" }, { 10, "OneOverKnotScale" }, { 3, "KnotsControls", uint16Type } });
+    const auto knotElement16    = options.splitKnotElement ? f.Type({ { 12, "Low" }, { 12, "High" } }) : uint16Type;
+    const auto quaternion16Type = f.Type({ { 1, options.firstCurveHeader, headerType }, { 16, "ScaleOffsetTableEntries" }, { 10, "OneOverKnotScale" }, { 3, "KnotsControls", knotElement16 } });
     const auto quaternion8Type  = f.Type({ { 1, "CurveDataHeader_D4nK8uC7u", headerType }, { 16, "ScaleOffsetTableEntries" }, { 10, "OneOverKnotScale" }, { 3, "KnotsControls", uint8Type } });
     const auto vectorMembers    = [&](std::string_view header, Slot valueType)
     {
         return f.Type({ { 1, header, headerType }, { 16, "OneOverKnotScaleTrunc" }, { 10, "ControlScales", std::nullopt, 3 }, { 10, "ControlOffsets", std::nullopt, 3 }, { 3, "KnotsControls", valueType } });
     };
-    const auto vector16Type      = vectorMembers("CurveDataHeader_D3K16uC16u", uint16Type);
+    const auto vector16Type      = vectorMembers("CurveDataHeader_D3K16uC16u", knotElement16);
     const auto vector8Type       = vectorMembers("CurveDataHeader_D3K8uC8u", uint8Type);
     const auto shared8Type       = vectorMembers("CurveDataHeader_D3I1K8uC8u", uint8Type);
     const auto constant4Type     = f.Type({ { 1, "CurveDataHeader_D4Constant32f", headerType }, { 15, "Padding" }, { 10, "Controls", std::nullopt, 4 } });
@@ -960,8 +1013,27 @@ inline Document BuildDocument(const DocumentOptions& options = {})
         return { identityType, object };
     };
 
+    // The same curve with every member a 32 bit word, which a big-endian file stores in the first run with no marshalling.
+    const auto wordVectors = [&](Slot type, std::uint32_t format, std::uint32_t truncated, std::array<float, 3> scales, std::array<float, 3> offsets, std::uint32_t count, Slot values) -> Curve
+    {
+        const auto object = f.U32(kWords, format | (1U << 8U) | (truncated << 16U));
+        for (const float value : scales)
+        {
+            f.F32(kWords, value);
+        }
+        for (const float value : offsets)
+        {
+            f.F32(kWords, value);
+        }
+        f.U32(kWords, count);
+        f.Pointer(kWords, values);
+        return { type, object };
+    };
+
     const auto rootOrientation  = quaternions(quaternion16Type, 8, 0x3210, 2.0F, 8, shorts({ 0, 6, 16384, 0x8000 | 16384, 0x8000 | 16384, 0x8000 | 8192, 24575, 16384 }));
-    const auto rootPosition     = vectors(vector16Type, 11, 0x4000, { 0.5F, 0.25F, 1.0F }, { 1.0F, 2.0F, 3.0F }, 8, shorts({ 0, 4, 2, 4, 6, 8, 8, 8 }));
+    const auto rootPosition     = options.rootPositionNarrow    ? vectors(vector8Type, 11, 0x4080, { 1.0F, 1.0F, 1.0F }, { 0.0F, 0.0F, 0.0F }, 12, bytes({ 0, 2, 6, 1, 2, 3, 4, 5, 6, 7, 8, 9 }))
+                                  : options.rootPositionInWords ? wordVectors(vector16Type, 11, 0x4000, { 0.5F, 0.25F, 1.0F }, { 1.0F, 2.0F, 3.0F }, 8, shorts({ 0, 4, 2, 4, 6, 8, 8, 8 }))
+                                                                : vectors(vector16Type, 11, 0x4000, { 0.5F, 0.25F, 1.0F }, { 1.0F, 2.0F, 3.0F }, 8, shorts({ 0, 4, 2, 4, 6, 8, 8, 8 }));
     const auto rootScale        = identity(options.identityDimension);
     const auto spineOrientation = quaternions(quaternion8Type, 10, 0, 4.0F, 8, bytes({ 0, 4, 64, 0xC0, 0xC0, 0xA0, 96, 64 }));
     const auto spinePosition    = vectors(vector8Type, 12, 0x4080, { 1.0F, 1.0F, 1.0F }, { 0.0F, 0.0F, 0.0F }, 12, bytes({ 0, 2, 6, 1, 2, 3, 4, 5, 6, 7, 8, 9 }));
@@ -1019,7 +1091,7 @@ inline Document BuildDocument(const DocumentOptions& options = {})
         { noRotation, handPosition, cheekScale },
     } };
 
-    const std::array<std::int32_t, 4> parents{ options.firstParent, 0, 1, 1 };
+    const std::array<std::int32_t, 4> parents{ options.firstParent, 0, 1, options.handParent };
     const Slot                        firstBone{ kWords, f.U32(kWords, 0).offset + 4 };
     for (std::uint32_t index = 0; index < 4; ++index)
     {
@@ -1058,6 +1130,11 @@ inline Document BuildDocument(const DocumentOptions& options = {})
             f.Pointer(kWords, missing ? std::nullopt : std::optional(curves[index][curve].second));
         }
     }
+    const Slot firstError{ kWords, f.U32(kWords, 0).offset + 4 };
+    for (const float error : kTrackLodErrors)
+    {
+        f.F32(kWords, error);
+    }
     const auto group = f.Name(kWords, "HeroTracks");
     f.U32(kWords, options.vectorTracks);
     f.Pointer(kWords, options.vectorTracksAtEnd ? std::optional<Slot>(Slot{ kLastByte, 0 }) : std::nullopt);
@@ -1065,14 +1142,34 @@ inline Document BuildDocument(const DocumentOptions& options = {})
     f.Pointer(kWords, firstTrack);
     f.U32(kWords, options.textTracks);
     f.Pointer(kWords, std::nullopt);
+    f.U32(kWords, static_cast<std::uint32_t>(kTrackLodErrors.size()));
+    f.Pointer(kWords, firstError);
 
+    std::optional<Slot> twin;
+    if (options.twinGroup != 0)
+    {
+        twin = f.Name(kWords, "HeroTracks");
+        f.U32(kWords, 0);
+        f.Pointer(kWords, std::nullopt);
+        f.U32(kWords, options.twinGroup == 3 ? 7 : 0);
+        f.Pointer(kWords, options.twinGroup == 3 ? std::optional(firstTrack) : std::nullopt);
+        f.U32(kWords, 0);
+        f.Pointer(kWords, std::nullopt);
+        f.U32(kWords, 0);
+        f.Pointer(kWords, std::nullopt);
+    }
     const auto groupList = f.Pointer(kWords, group);
-    const auto animation = f.Name(kWords, "Wave");
+    if (options.twinGroup >= 2)
+    {
+        f.Pointer(kWords, *twin);
+    }
+    const auto animationGroups = twin && options.twinGroup < 3 ? f.Pointer(kWords, *twin) : groupList;
+    const auto animation       = f.Name(kWords, "Wave");
     f.F32(kWords, 2.5F);
     f.F32(kWords, 0.125F);
     f.F32(kWords, 1.0F);
     f.U32(kWords, 1);
-    f.Pointer(kWords, groupList);
+    f.Pointer(kWords, animationGroups);
 
     struct Weighted
     {
@@ -1211,7 +1308,7 @@ inline Document BuildDocument(const DocumentOptions& options = {})
     const auto root          = f.Name(kWords, "hero.max");
     f.U32(kWords, 1);
     f.Pointer(kWords, options.nullSkeletonArray ? std::nullopt : std::optional(skeletonList));
-    f.U32(kWords, 1);
+    f.U32(kWords, options.twinGroup >= 2 ? 2 : 1);
     f.Pointer(kWords, groupList);
     f.U32(kWords, 1);
     f.Pointer(kWords, animationList);
