@@ -96,7 +96,7 @@ navigation, layout, presentation formatting, and Preview interaction.
   draft and writes it through the asset pack writer. The windowless
   `rerevved-map-suite` executable reuses these draft, image and export sources
   to write a suite of map packs from a plan file.
-- The windowless `rerevved-content` executable in `src/cli/` links only the
+- The windowless `rerevved-asset-cli` executable in `src/cli/` links only the
   core library and the PNG writer. Its commands take their arguments and
   output streams as parameters, so tests run them without a process.
 - Each archive owns its selected entry, explicit embedded format choice,

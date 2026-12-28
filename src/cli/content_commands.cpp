@@ -42,7 +42,7 @@ constexpr std::size_t      kMaximumMeshTextBytes     = 16 * 1024 * 1024;
 constexpr std::size_t      kMaximumPoseTextBytes     = 16 * 1024 * 1024;
 constexpr std::size_t      kMaximumTriangleTextBytes = 16 * 1024 * 1024;
 constexpr std::uint64_t    kMaximumTextureBytes      = 32ULL * 1024 * 1024;
-constexpr std::string_view kUsage                    = "Usage: rerevved-content <command> <archive> ...\n"
+constexpr std::string_view kUsage                    = "Usage: rerevved-asset-cli <command> <archive> ...\n"
                                                        "  entries <archive>  List the entries of an FPK version 6 archive.\n"
                                                        "  leaders <archive>  List the asset manifests of a leader archive and the files they name.\n"
                                                        "  skeleton <archive> <entry> [<string archive>]\n"

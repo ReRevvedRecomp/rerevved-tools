@@ -20,7 +20,7 @@ Extract it to a folder. Neither download needs an installer.
 - **Map editor and file inspector** - Download `rerevved-tools-v*-windows-x64.zip`
   and run `rerevved-tools.exe`. [Getting started](docs/getting-started.md) covers your first map.
 - **[Command line tool](docs/user-guide.md#content-commands)** - Download
-  `rerevved-content-v*-windows-x64.zip` and run `rerevved-content.exe` from a terminal.
+  `rerevved-asset-cli-v*-windows-x64.zip` and run `rerevved-asset-cli.exe` from a terminal.
 
 ## System requirements
 

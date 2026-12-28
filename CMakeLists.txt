@@ -211,10 +211,21 @@ set(REREVVED_TOOLS_CONTENT_SOURCES
     src/cli/civilization_commands.cpp
     src/cli/content_commands.cpp
 )
-add_executable(rerevved-content ${REREVVED_TOOLS_CONTENT_SOURCES} src/cli/content_main.cpp)
-target_include_directories(rerevved-content PRIVATE src)
-target_link_libraries(rerevved-content PRIVATE rerevved_tools_core rerevved_tools_stb_image_write)
-rerevved_tools_enable_warnings(rerevved-content)
+add_executable(rerevved-asset-cli ${REREVVED_TOOLS_CONTENT_SOURCES} src/cli/content_main.cpp)
+target_include_directories(rerevved-asset-cli PRIVATE src)
+target_link_libraries(rerevved-asset-cli PRIVATE rerevved_tools_core rerevved_tools_stb_image_write)
+rerevved_tools_enable_warnings(rerevved-asset-cli)
+
+if(WIN32)
+    function(rerevved_tools_add_version target description)
+        set(resource "${CMAKE_CURRENT_BINARY_DIR}/${target}-version.rc")
+        configure_file(res/version.rc.in "${resource}" @ONLY)
+        target_sources(${target} PRIVATE "${resource}")
+    endfunction()
+
+    rerevved_tools_add_version(rerevved-tools "ReRevved Map Editor and File Inspector")
+    rerevved_tools_add_version(rerevved-asset-cli "ReRevved Asset CLI")
+endif()
 
 if(BUILD_TESTING)
     include(tests/rerevved_tools_tests.cmake)

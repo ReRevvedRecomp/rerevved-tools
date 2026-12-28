@@ -37,7 +37,7 @@ this CMake project still configures the GUI dependencies and requires OpenGL.
 | `win-amd64-release` | Windows AMD64 Release | `out/build/win-amd64-release/rerevved-tools.exe` |
 | `linux-amd64-debug` | Linux AMD64 Debug | `out/build/linux-amd64-debug/rerevved-tools` |
 
-The build also produces `rerevved-map-suite` and `rerevved-content` in the same
+The build also produces `rerevved-map-suite` and `rerevved-asset-cli` in the same
 directory. There is no installer or CMake install rule. Run the executables from
 their build directory.
 The Windows Release preset links the C++ runtime statically, so its executable
@@ -55,10 +55,13 @@ two ZIPs to `out/package` and refuses to replace either archive.
 | Windows archive | Executable |
 |---|---|
 | `rerevved-tools-v<version>-windows-x64.zip` | `rerevved-tools.exe` |
-| `rerevved-content-v<version>-windows-x64.zip` | `rerevved-content.exe` |
+| `rerevved-asset-cli-v<version>-windows-x64.zip` | `rerevved-asset-cli.exe` |
 
-Both include `LICENSE`, `README.md` and `licenses/`. Before creating the release
-tag, the workflow checks that each ZIP contains only its own executable.
+Both ZIPs include `LICENSE`, `README.md` and `licenses/`. The Windows executables
+use the CMake project version for their file and product versions.
+
+Before creating the release tag, the workflow checks that each ZIP contains
+only its own executable.
 
 ## Build and check
 

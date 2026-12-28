@@ -7,10 +7,10 @@ ReRevved Tools can parse that file.
 | Format | Current support |
 |---|---|
 | FPK | Version 6 indexing, selected entry extraction, and embedded document opening from a validated entry |
-| Asset manifest | Strict XML subset listing through `rerevved-content` |
-| GR2 | Skeleton, mesh, track and animation listing through `rerevved-content`, for version 7 files. Rewriting with stored sections, with own strings, a rigid piece with another mesh, a model with one weighted mesh swapped, a model with triangles of a mesh hidden, a clip with new position and orientation tracks. Mesh export to Wavefront OBJ |
-| Leader figure | A skinned glTF binary and PNG textures to a model, manifest, DDS textures and dlc.fpk through `rerevved-content figure` |
-| Civilization package | New package folders, limit checks, PNG to DDS image writing, MP3 to music file writing and a preview sheet through `rerevved-content` |
+| Asset manifest | Strict XML subset listing through `rerevved-asset-cli` |
+| GR2 | Skeleton, mesh, track and animation listing through `rerevved-asset-cli`, for version 7 files. Rewriting with stored sections, with own strings, a rigid piece with another mesh, a model with one weighted mesh swapped, a model with triangles of a mesh hidden, a clip with new position and orientation tracks. Mesh export to Wavefront OBJ |
+| Leader figure | A skinned glTF binary and PNG textures to a model, manifest, DDS textures and dlc.fpk through `rerevved-asset-cli figure` |
+| Civilization package | New package folders, limit checks, PNG to DDS image writing, MP3 to music file writing and a preview sheet through `rerevved-asset-cli` |
 | DDS | Standard and DX10 metadata parsing. Legacy 32 bit RGB/RGBA and DXT1/3/5 preview with mip levels |
 | GFX | Uncompressed GFX v2 movie metadata and external image inspection |
 | BIK | Extension recognition and generic file inspection |

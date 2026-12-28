@@ -89,7 +89,7 @@ jobs:
           name: rerevved-tools-windows-x64
           path: |
             out/package/rerevved-tools-${{ needs.plan.outputs.tag }}-windows-x64.zip
-            out/package/rerevved-content-${{ needs.plan.outputs.tag }}-windows-x64.zip
+            out/package/rerevved-asset-cli-${{ needs.plan.outputs.tag }}-windows-x64.zip
           if-no-files-found: error
           retention-days: 1
 
@@ -112,7 +112,7 @@ jobs:
         env:
           TAG: ${{ needs.plan.outputs.tag }}
         run: |
-          for tool in rerevved-tools rerevved-content; do
+          for tool in rerevved-tools rerevved-asset-cli; do
             archive="artifacts/$tool-$TAG-windows-x64.zip"
             executables="$(unzip -Z1 "$archive" | grep -iE '\.exe$')"
             if [[ "$executables" != "$tool.exe" ]]; then

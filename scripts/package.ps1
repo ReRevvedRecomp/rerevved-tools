@@ -11,7 +11,7 @@ try {
     $match = Select-String -Path 'CMakeLists.txt' -Pattern '^project\(rerevved_tools VERSION (\d+\.\d+\.\d+) '
     if (-not $match) { throw 'Project version not found in CMakeLists.txt.' }
     $version = $match.Matches[0].Groups[1].Value
-    $packages = foreach ($tool in 'rerevved-tools', 'rerevved-content') {
+    $packages = foreach ($tool in 'rerevved-tools', 'rerevved-asset-cli') {
         $exe = Join-Path $BuildDir "$tool.exe"
         $archive = Join-Path $OutputDir "$tool-v$version-windows-x64.zip"
         if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Missing executable: $exe" }

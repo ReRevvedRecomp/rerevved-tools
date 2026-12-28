@@ -259,7 +259,7 @@ void testCommands(const std::filesystem::path& scratch)
     const auto package  = root / "northmen";
 
     const auto usage = run({ "civilization" });
-    expect(usage.exitCode == kContentExitUsage && usage.out.empty() && usage.err.starts_with("Usage: rerevved-content civilization <command> ...\n"), "civilization alone prints its usage");
+    expect(usage.exitCode == kContentExitUsage && usage.out.empty() && usage.err.starts_with("Usage: rerevved-asset-cli civilization <command> ...\n"), "civilization alone prints its usage");
     const auto badId = run({ "civilization", "new", "North Men", rootText });
     expect(badId.exitCode == kContentExitFailure && badId.out.empty() &&
                badId.err == "The id must be 1 to 63 lowercase letters, digits and single hyphens, with no hyphen at either end.\n" && std::filesystem::is_empty(root),

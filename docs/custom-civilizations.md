@@ -22,7 +22,7 @@ the executable and `$work` to an existing work folder outside the checkout.
 Put your PNGs in its `art` subfolder. Keep the same shell for the steps below.
 
 ```powershell
-$tool = (Resolve-Path .\out\build\win-amd64-debug\rerevved-content.exe).Path
+$tool = (Resolve-Path .\out\build\win-amd64-debug\rerevved-asset-cli.exe).Path
 $work = 'C:\Work'
 Set-Location -LiteralPath $work
 & $tool civilization new northmen .

@@ -19,7 +19,7 @@ contracts.
   shell sits at its root. `map/` holds map drafting and export, `inspect/` holds
   file inspection, `ui/` holds shared widgets and windows, and `smoke/` holds the
   smoke test support. Include these headers by their path from `src/app/`.
-- `src/cli/` holds the windowless `rerevved-content` commands. They link only
+- `src/cli/` holds the windowless `rerevved-asset-cli` commands. They link only
   the core library and the PNG writer. Include these headers by their path from
   `src/`.
 - `tests/` contains synthetic fixtures, parser checks, and GPU free UI helpers.

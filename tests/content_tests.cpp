@@ -154,7 +154,7 @@ CommandResult run(std::initializer_list<std::string_view> arguments)
 void testCommands(const std::filesystem::path& scratch)
 {
     const auto      token = std::chrono::steady_clock::now().time_since_epoch().count();
-    const auto      root  = scratch / ("rerevved-content-test-" + std::to_string(token));
+    const auto      root  = scratch / ("rerevved-asset-cli-test-" + std::to_string(token));
     std::error_code error;
     expect(std::filesystem::create_directory(root, error) && !error, "create the owned content test directory");
     const auto archive = root / "leaders.fpk";
@@ -215,7 +215,7 @@ void testCommands(const std::filesystem::path& scratch)
 
     for (const auto& usage : { run({}), run({ "entries" }), run({ "skeleton", archiveText }), run({ "entries", archiveText, "extra" }) })
     {
-        expect(usage.exitCode == kContentExitUsage && usage.out.empty() && usage.err.starts_with("Usage: rerevved-content"), "unknown or incomplete commands print usage");
+        expect(usage.exitCode == kContentExitUsage && usage.out.empty() && usage.err.starts_with("Usage: rerevved-asset-cli"), "unknown or incomplete commands print usage");
     }
 
     for (const auto& path : { archive, broken })
@@ -228,7 +228,7 @@ void testCommands(const std::filesystem::path& scratch)
 void testByteEscapes(const std::filesystem::path& scratch)
 {
     const auto      token = std::chrono::steady_clock::now().time_since_epoch().count();
-    const auto      root  = scratch / ("rerevved-content-escape-test-" + std::to_string(token));
+    const auto      root  = scratch / ("rerevved-asset-cli-escape-test-" + std::to_string(token));
     std::error_code error;
     expect(std::filesystem::create_directory(root, error) && !error, "create the owned escape test directory");
     const auto archive = root / "names.fpk";
@@ -250,7 +250,7 @@ void testByteEscapes(const std::filesystem::path& scratch)
 void testGr2Commands(const std::filesystem::path& scratch)
 {
     const auto      token = std::chrono::steady_clock::now().time_since_epoch().count();
-    const auto      root  = scratch / ("rerevved-content-gr2-test-" + std::to_string(token));
+    const auto      root  = scratch / ("rerevved-asset-cli-gr2-test-" + std::to_string(token));
     std::error_code error;
     expect(std::filesystem::create_directory(root, error) && !error, "create the owned GR2 test directory");
     const auto models  = root / "models.fpk";
@@ -1073,7 +1073,7 @@ std::string textOf(const std::filesystem::path& path)
 void testExportCommands(const std::filesystem::path& scratch)
 {
     const auto      token = std::chrono::steady_clock::now().time_since_epoch().count();
-    const auto      root  = scratch / ("rerevved-content-export-test-" + std::to_string(token));
+    const auto      root  = scratch / ("rerevved-asset-cli-export-test-" + std::to_string(token));
     std::error_code error;
     expect(std::filesystem::create_directory(root, error) && !error, "create the owned export test directory");
     const auto models  = root / "models.fpk";
@@ -1165,7 +1165,7 @@ void testExportCommands(const std::filesystem::path& scratch)
 void testLibraryDuplicates(const std::filesystem::path& scratch)
 {
     const auto      token = std::chrono::steady_clock::now().time_since_epoch().count();
-    const auto      root  = scratch / ("rerevved-content-duplicate-test-" + std::to_string(token));
+    const auto      root  = scratch / ("rerevved-asset-cli-duplicate-test-" + std::to_string(token));
     std::error_code error;
     expect(std::filesystem::create_directory(root, error) && !error, "create the owned duplicate test directory");
     const auto                 archive   = root / "leaders.fpk";

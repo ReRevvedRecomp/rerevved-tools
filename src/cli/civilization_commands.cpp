@@ -25,7 +25,7 @@ constexpr std::uint64_t    kMaximumMp3Bytes    = 64ULL * 1024 * 1024;
 constexpr std::uint64_t    kMaximumLimitsBytes = 64ULL * 1024;
 constexpr std::string_view kSlotOption         = "--slot";
 constexpr std::string_view kLimitsOption       = "--limits";
-constexpr std::string_view kUsage              = "Usage: rerevved-content civilization <command> ...\n"
+constexpr std::string_view kUsage              = "Usage: rerevved-asset-cli civilization <command> ...\n"
                                                  "  new <id> <folder>  Write a new package folder named <id> inside an existing folder.\n"
                                                  "                     It holds mod.toml and civilization.toml with a stand-in for every key.\n"
                                                  "  validate <package folder> [--limits <file>]\n"

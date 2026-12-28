@@ -327,18 +327,18 @@ packs that hold one map.
 
 ## Content commands
 
-On Windows, extract `rerevved-content-v*-windows-x64.zip` from the
+On Windows, extract `rerevved-asset-cli-v*-windows-x64.zip` from the
 [latest release](https://github.com/ReRevvedRecomp/rerevved-tools/releases/latest).
-Open PowerShell in the extracted folder and use `.\rerevved-content.exe` in
+Open PowerShell in the extracted folder and use `.\rerevved-asset-cli.exe` in
 place of the Debug build path in the examples below.
 
-`rerevved-content` reads an archive and prints what it holds as JSON, without a
+`rerevved-asset-cli` reads an archive and prints what it holds as JSON, without a
 window. It only reads its source, and the commands that write a file never
 replace one:
 
 ```powershell
-.\out\build\win-amd64-debug\rerevved-content.exe entries C:\Games\ReRevved\leaderhead.FPK
-.\out\build\win-amd64-debug\rerevved-content.exe leaders C:\Games\ReRevved\leaderhead.FPK
+.\out\build\win-amd64-debug\rerevved-asset-cli.exe entries C:\Games\ReRevved\leaderhead.FPK
+.\out\build\win-amd64-debug\rerevved-asset-cli.exe leaders C:\Games\ReRevved\leaderhead.FPK
 ```
 
 `entries` lists every entry of an FPK version 6 archive with its index, name,
@@ -353,9 +353,9 @@ cannot be read is listed with an `error` text, and the command carries on.
 named without regard to ASCII letter case:
 
 ```powershell
-.\out\build\win-amd64-debug\rerevved-content.exe skeleton C:\Games\ReRevved\leaderhead.FPK leader_model.gr2 C:\Games\ReRevved\Pregame.FPK
-.\out\build\win-amd64-debug\rerevved-content.exe mesh C:\Games\ReRevved\leaderhead.FPK leader_model.gr2 C:\Games\ReRevved\Pregame.FPK
-.\out\build\win-amd64-debug\rerevved-content.exe clip C:\Games\ReRevved\leaderhead.FPK leader_greeting.gr2 C:\Games\ReRevved\Pregame.FPK --values
+.\out\build\win-amd64-debug\rerevved-asset-cli.exe skeleton C:\Games\ReRevved\leaderhead.FPK leader_model.gr2 C:\Games\ReRevved\Pregame.FPK
+.\out\build\win-amd64-debug\rerevved-asset-cli.exe mesh C:\Games\ReRevved\leaderhead.FPK leader_model.gr2 C:\Games\ReRevved\Pregame.FPK
+.\out\build\win-amd64-debug\rerevved-asset-cli.exe clip C:\Games\ReRevved\leaderhead.FPK leader_greeting.gr2 C:\Games\ReRevved\Pregame.FPK --values
 ```
 
 The optional third path is a string archive, an FPK archive that holds
@@ -378,7 +378,7 @@ much larger.
 `pose` places the bones of a model entry at a time in seconds of a clip entry:
 
 ```powershell
-.\out\build\win-amd64-debug\rerevved-content.exe pose C:\Games\ReRevved\leaderhead.FPK leader_model.gr2 leader_greeting.gr2 1.5 C:\Games\ReRevved\Pregame.FPK
+.\out\build\win-amd64-debug\rerevved-asset-cli.exe pose C:\Games\ReRevved\leaderhead.FPK leader_model.gr2 leader_greeting.gr2 1.5 C:\Games\ReRevved\Pregame.FPK
 ```
 
 It uses the first skeleton of the model and the first animation and track group
@@ -391,7 +391,7 @@ pose at the end of each curve.
 [GR2](file-formats.md#gr2) describes:
 
 ```powershell
-.\out\build\win-amd64-debug\rerevved-content.exe store C:\Games\ReRevved\units.FPK unit_model.gr2 C:\Work\unit_model_stored.gr2
+.\out\build\win-amd64-debug\rerevved-asset-cli.exe store C:\Games\ReRevved\units.FPK unit_model.gr2 C:\Work\unit_model_stored.gr2
 ```
 
 The destination must not exist. The output gives the entry, the new file's name,
@@ -405,7 +405,7 @@ it came from.
 file in place of its own:
 
 ```powershell
-.\out\build\win-amd64-debug\rerevved-content.exe piece C:\Games\ReRevved\units.FPK helmet.gr2 C:\Games\ReRevved\Pregame.FPK C:\Work\spike.obj C:\Work\spike.gr2 helmet=spike
+.\out\build\win-amd64-debug\rerevved-asset-cli.exe piece C:\Games\ReRevved\units.FPK helmet.gr2 C:\Games\ReRevved\Pregame.FPK C:\Work\spike.obj C:\Work\spike.gr2 helmet=spike
 ```
 
 The entry is the template, a GR2 file with one rigid mesh on one bone, as
@@ -422,8 +422,8 @@ the template came from.
 writes the first level of a DDS entry to a new PNG file:
 
 ```powershell
-.\out\build\win-amd64-debug\rerevved-content.exe obj C:\Games\ReRevved\leaderhead.FPK leader_model.gr2 C:\Games\ReRevved\Pregame.FPK C:\Work\leader.obj
-.\out\build\win-amd64-debug\rerevved-content.exe png C:\Games\ReRevved\leaderhead.FPK leader_diff.dds C:\Work\leader_diff.png
+.\out\build\win-amd64-debug\rerevved-asset-cli.exe obj C:\Games\ReRevved\leaderhead.FPK leader_model.gr2 C:\Games\ReRevved\Pregame.FPK C:\Work\leader.obj
+.\out\build\win-amd64-debug\rerevved-asset-cli.exe png C:\Games\ReRevved\leaderhead.FPK leader_diff.dds C:\Work\leader_diff.png
 ```
 
 The OBJ file holds every mesh as an object with its positions, and its texture
@@ -446,7 +446,7 @@ the same rights cover them as the archive they came from.
 held in the hands, swapped for the mesh of a Wavefront OBJ file:
 
 ```powershell
-.\out\build\win-amd64-debug\rerevved-content.exe swap C:\Games\ReRevved\units.FPK archer_model.gr2 C:\Games\ReRevved\Pregame.FPK Bow_new C:\Work\crossbow.obj C:\Work\crossbow_model.gr2
+.\out\build\win-amd64-debug\rerevved-asset-cli.exe swap C:\Games\ReRevved\units.FPK archer_model.gr2 C:\Games\ReRevved\Pregame.FPK Bow_new C:\Work\crossbow.obj C:\Work\crossbow_model.gr2
 ```
 
 The entry is the template, and the fourth argument names the mesh to swap, as
@@ -471,7 +471,7 @@ the template came from.
 so the game draws nothing for them and nothing else changes:
 
 ```powershell
-.\out\build\win-amd64-debug\rerevved-content.exe hide C:\Games\ReRevved\units.FPK archer_model.gr2 Archer C:\Work\triangles.json C:\Games\ReRevved\Pregame.FPK C:\Work\archer_noquiver.gr2
+.\out\build\win-amd64-debug\rerevved-asset-cli.exe hide C:\Games\ReRevved\units.FPK archer_model.gr2 Archer C:\Work\triangles.json C:\Games\ReRevved\Pregame.FPK C:\Work\archer_noquiver.gr2
 ```
 
 The entry is the model, and the third argument names the mesh, as `mesh` lists
@@ -491,7 +491,7 @@ it as the archive the model came from.
 the bones of a poses file, using an existing clip as the template:
 
 ```powershell
-.\out\build\win-amd64-debug\rerevved-content.exe animate C:\Games\ReRevved\units.FPK archer_model.gr2 archer_attacka.gr2 C:\Games\ReRevved\Pregame.FPK C:\Work\poses.json C:\Work\archer_new.gr2
+.\out\build\win-amd64-debug\rerevved-asset-cli.exe animate C:\Games\ReRevved\units.FPK archer_model.gr2 archer_attacka.gr2 C:\Games\ReRevved\Pregame.FPK C:\Work\poses.json C:\Work\archer_new.gr2
 ```
 
 The first entry gives the skeleton, and the second is the template clip, whose
@@ -521,7 +521,7 @@ and no file from the game. See [Leader figure
 writing](file-formats.md#leader-figure-writing) for what it reads and writes.
 
 ```powershell
-.\out\build\win-amd64-debug\rerevved-content.exe figure C:\Work\canada\figure.toml C:\Work\canada\out
+.\out\build\win-amd64-debug\rerevved-asset-cli.exe figure C:\Work\canada\figure.toml C:\Work\canada\out
 ```
 
 The first argument is a TOML description and the second a folder that does not
@@ -594,11 +594,11 @@ package](file-formats.md#civilization-package), the folder ReRevved loads as a
 custom civilization:
 
 ```powershell
-.\out\build\win-amd64-debug\rerevved-content.exe civilization new northmen C:\Work
-.\out\build\win-amd64-debug\rerevved-content.exe civilization image C:\Work\symbol.png --slot icon C:\Work\northmen\icon.dds
-.\out\build\win-amd64-debug\rerevved-content.exe civilization audio C:\Work\greeting.mp3 --slot greet C:\Work\northmen\music.mp3
-.\out\build\win-amd64-debug\rerevved-content.exe civilization validate C:\Work\northmen
-.\out\build\win-amd64-debug\rerevved-content.exe civilization preview C:\Work\northmen C:\Work\northmen-sheet.png
+.\out\build\win-amd64-debug\rerevved-asset-cli.exe civilization new northmen C:\Work
+.\out\build\win-amd64-debug\rerevved-asset-cli.exe civilization image C:\Work\symbol.png --slot icon C:\Work\northmen\icon.dds
+.\out\build\win-amd64-debug\rerevved-asset-cli.exe civilization audio C:\Work\greeting.mp3 --slot greet C:\Work\northmen\music.mp3
+.\out\build\win-amd64-debug\rerevved-asset-cli.exe civilization validate C:\Work\northmen
+.\out\build\win-amd64-debug\rerevved-asset-cli.exe civilization preview C:\Work\northmen C:\Work\northmen-sheet.png
 ```
 
 `new` writes a folder named after the id inside a folder that exists. It holds

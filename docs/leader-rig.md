@@ -4,7 +4,7 @@ Use [the rig check](../scripts/leader_rig_check.py) from a source checkout
 with your own trusted Blender file. It measures how a sleeve changes shape as
 the arm moves. It can also catch a bone list that leaves out a weighted helper.
 The script runs inside Blender and needs no game data. The desktop app and
-`rerevved-content` do not run it.
+`rerevved-asset-cli` do not run it.
 
 ## Prepare the comparison
 
@@ -60,7 +60,7 @@ entry name below. This example uses the Windows Debug build. When a file
 contains several skeletons, identify the one bound to your mesh first.
 
 ```powershell
-$raw = & .\out\build\win-amd64-debug\rerevved-content.exe skeleton .\my.fpk leader_model.gr2
+$raw = & .\out\build\win-amd64-debug\rerevved-asset-cli.exe skeleton .\my.fpk leader_model.gr2
 if ($LASTEXITCODE) { throw "Skeleton read failed" }
 $model = $raw | ConvertFrom-Json
 if ($model.skeletons.Count -ne 1) { throw "Choose one skeleton explicitly" }
