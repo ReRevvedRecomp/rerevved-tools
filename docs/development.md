@@ -48,11 +48,17 @@ needs no Visual C++ redistributable.
 A push to `main` whose `project()` version in `CMakeLists.txt` has no tag
 publishes that version through the
 [release workflow](../.github/workflows/release.yml). To release, raise the
-version. The workflow verifies the Windows Release preset, then attaches the
-zip that `scripts\package.ps1` makes from `out/build/win-amd64-release`, which
-holds `rerevved-tools.exe`, `rerevved-content.exe`, `LICENSE`, `README.md` and
-`licenses/`. It writes to `out/package` and refuses to replace an existing
-package.
+version. The workflow verifies the Windows Release preset and runs
+`scripts\package.ps1` against `out/build/win-amd64-release`. The script writes
+two ZIPs to `out/package` and refuses to replace either archive.
+
+| Windows archive | Executable |
+|---|---|
+| `rerevved-tools-v<version>-windows-x64.zip` | `rerevved-tools.exe` |
+| `rerevved-content-v<version>-windows-x64.zip` | `rerevved-content.exe` |
+
+Both include `LICENSE`, `README.md` and `licenses/`. Before creating the release
+tag, the workflow checks that each ZIP contains only its own executable.
 
 ## Build and check
 

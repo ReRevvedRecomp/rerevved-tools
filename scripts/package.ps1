@@ -10,17 +10,20 @@ Push-Location $repoRoot
 try {
     $match = Select-String -Path 'CMakeLists.txt' -Pattern '^project\(rerevved_tools VERSION (\d+\.\d+\.\d+) '
     if (-not $match) { throw 'Project version not found in CMakeLists.txt.' }
-    $name = "rerevved-tools-v$($match.Matches[0].Groups[1].Value)-windows-x64"
+    $version = $match.Matches[0].Groups[1].Value
+    $packages = foreach ($tool in 'rerevved-tools', 'rerevved-content') {
+        $exe = Join-Path $BuildDir "$tool.exe"
+        $archive = Join-Path $OutputDir "$tool-v$version-windows-x64.zip"
+        if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Missing executable: $exe" }
+        if (Test-Path -LiteralPath $archive) { throw "Package already exists: $archive" }
+        [pscustomobject]@{ Executable = $exe; Archive = $archive }
+    }
 
-    $stage = Join-Path $OutputDir $name
-    $archive = "$stage.zip"
-    if ((Test-Path $stage) -or (Test-Path $archive)) { throw "$name already exists in $OutputDir." }
-
-    New-Item -ItemType Directory -Path $stage | Out-Null
-    Copy-Item (Join-Path $BuildDir 'rerevved-tools.exe'), (Join-Path $BuildDir 'rerevved-content.exe'), 'LICENSE', 'README.md' $stage
-    Copy-Item 'licenses' (Join-Path $stage 'licenses') -Recurse
-    Compress-Archive -Path "$stage/*" -DestinationPath $archive
-    Write-Host "package: $archive"
+    New-Item -ItemType Directory -Path $OutputDir -Force | Out-Null
+    foreach ($package in $packages) {
+        Compress-Archive -LiteralPath $package.Executable, 'LICENSE', 'README.md', 'licenses' -DestinationPath $package.Archive
+        Write-Host "package: $($package.Archive)"
+    }
 }
 finally {
     Pop-Location

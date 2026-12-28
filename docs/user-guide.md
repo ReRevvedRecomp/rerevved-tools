@@ -327,6 +327,11 @@ packs that hold one map.
 
 ## Content commands
 
+On Windows, extract `rerevved-content-v*-windows-x64.zip` from the
+[latest release](https://github.com/ReRevvedRecomp/rerevved-tools/releases/latest).
+Open PowerShell in the extracted folder and use `.\rerevved-content.exe` in
+place of the Debug build path in the examples below.
+
 `rerevved-content` reads an archive and prints what it holds as JSON, without a
 window. It only reads its source, and the commands that write a file never
 replace one:

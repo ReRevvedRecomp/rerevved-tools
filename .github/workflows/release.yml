@@ -83,11 +83,13 @@ jobs:
       - name: Package
         shell: pwsh
         run: .\scripts\package.ps1
-      - name: Upload archive
+      - name: Upload Windows archives
         uses: actions/upload-artifact@v7
         with:
           name: rerevved-tools-windows-x64
-          path: out/package/rerevved-tools-v*-windows-x64.zip
+          path: |
+            out/package/rerevved-tools-${{ needs.plan.outputs.tag }}-windows-x64.zip
+            out/package/rerevved-content-${{ needs.plan.outputs.tag }}-windows-x64.zip
           if-no-files-found: error
           retention-days: 1
 
@@ -100,11 +102,24 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Download archive
+      - name: Download Windows archives
         uses: actions/download-artifact@v8
         with:
           name: rerevved-tools-windows-x64
           path: artifacts
+      - name: Check each archive contains only its own executable
+        shell: bash
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          for tool in rerevved-tools rerevved-content; do
+            archive="artifacts/$tool-$TAG-windows-x64.zip"
+            executables="$(unzip -Z1 "$archive" | grep -iE '\.exe$')"
+            if [[ "$executables" != "$tool.exe" ]]; then
+              echo "::error::Unexpected executables in $archive: $executables"
+              exit 1
+            fi
+          done
       # The API refuses an existing tag, so a concurrent publisher cannot move it.
       - name: Create release tag
         shell: bash

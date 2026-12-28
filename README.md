@@ -14,11 +14,13 @@ Map maker and game file inspector for ReRevved.
 
 ## Install
 
-[Download the latest release](https://github.com/ReRevvedRecomp/rerevved-tools/releases),
-unzip it, and run `rerevved-tools.exe`. The zip also holds
-`rerevved-content.exe`, the
-[command line tool](docs/user-guide.md#content-commands). There is no installer.
-[Getting started](docs/getting-started.md) covers your first map.
+Choose a Windows ZIP from the [latest release](https://github.com/ReRevvedRecomp/rerevved-tools/releases/latest).
+Extract it to a folder. Neither download needs an installer.
+
+- **Map editor and file inspector** - Download `rerevved-tools-v*-windows-x64.zip`
+  and run `rerevved-tools.exe`. [Getting started](docs/getting-started.md) covers your first map.
+- **[Command line tool](docs/user-guide.md#content-commands)** - Download
+  `rerevved-content-v*-windows-x64.zip` and run `rerevved-content.exe` from a terminal.
 
 ## System requirements
 

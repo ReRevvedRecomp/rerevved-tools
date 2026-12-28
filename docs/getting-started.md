@@ -5,9 +5,9 @@ download retail content, or start the game.
 
 ## Start the application
 
-On Windows, unzip a [release](https://github.com/ReRevvedRecomp/rerevved-tools/releases)
-and run `rerevved-tools.exe`. The zip also holds `rerevved-content.exe`, the
-command line tool described in the [user guide](user-guide.md#content-commands).
+On Windows, download `rerevved-tools-v*-windows-x64.zip` from the
+[latest release](https://github.com/ReRevvedRecomp/rerevved-tools/releases/latest).
+Extract the ZIP and run `rerevved-tools.exe`. You only need this download to make maps.
 
 To build it yourself, follow [Development](development.md). From the repository
 root, start the Windows Debug executable:
