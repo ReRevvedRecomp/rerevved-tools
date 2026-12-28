@@ -60,8 +60,12 @@ two ZIPs to `out/package` and refuses to replace either archive.
 Both ZIPs include `LICENSE`, `README.md` and `licenses/`. The Windows executables
 use the CMake project version for their file and product versions.
 
-Before creating the release tag, the workflow checks that each ZIP contains
-only its own executable.
+Before upload, the Windows job updates Microsoft Defender signatures and scans
+both executables and both ZIPs. A failed update, a skipped scan or any result
+other than a clean verdict stops the release. The
+[custom scan options](https://learn.microsoft.com/en-us/defender-endpoint/command-line-arguments-microsoft-defender-antivirus)
+include archives and files under excluded paths. Before creating the release
+tag, the workflow checks that each ZIP contains only its own executable.
 
 ## Build and check
 

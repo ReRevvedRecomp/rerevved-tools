@@ -83,6 +83,28 @@ jobs:
       - name: Package
         shell: pwsh
         run: .\scripts\package.ps1
+      - name: Scan Windows executables and archives with Microsoft Defender
+        shell: pwsh
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          $defender = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
+          & $defender -SignatureUpdate -MMPC
+          if ($LASTEXITCODE -ne 0) { throw 'Defender signature update failed.' }
+
+          foreach ($tool in 'rerevved-tools', 'rerevved-asset-cli') {
+            $files = "out/build/win-amd64-release/$tool.exe", "out/package/$tool-$env:TAG-windows-x64.zip"
+            foreach ($file in $files) {
+              $path = (Get-Item -LiteralPath $file -ErrorAction Stop).FullName
+              # Custom scans with this flag include archives and ignore the runner's path exclusions.
+              $result = & $defender -Scan -ScanType 3 -File $path -DisableRemediation
+              $result
+              # A skipped scan can also return zero. Require a clean verdict on the English runner.
+              if ($LASTEXITCODE -ne 0 -or $result -notcontains "Scanning $path found no threats.") {
+                throw "Defender did not clear $file."
+              }
+            }
+          }
       - name: Upload Windows archives
         uses: actions/upload-artifact@v7
         with:
